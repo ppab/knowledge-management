@@ -1,7 +1,7 @@
 import { conflict, notFound, validation, type AppError } from '../../domain/errors.js';
 import { validateIdentityFormat } from '../../domain/identity/identity.js';
 import { err, ok, type Result } from '../../domain/result.js';
-import type { OpenVault, VaultConfig } from '../../domain/vault/vault.js';
+import { innerVaultOf, type OpenVault, type VaultConfig } from '../../domain/vault/vault.js';
 import type { AppDeps, ConfigChange } from '../ports.js';
 import {
   PLUGIN_PREFIX,
@@ -185,7 +185,7 @@ export const changeConfirmations = async (
   if (withEntries.length === ask(false).length) return ok(withEntries);
   const { include, exclude } = vault.config;
   const files = await deps.entries.list(vault.root, include, exclude);
-  return ok(ask(files.length > 0));
+  return ok(ask(files.some((file) => innerVaultOf(vault, file.path) === undefined)));
 };
 
 /** What the file says about a setting, with what would be lost with it. */

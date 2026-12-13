@@ -56,6 +56,24 @@ describe('resolveWriteTarget (invariant 7)', () => {
     expect(unwrap(resolveWriteTarget(scope, { cwd: '/real/deep/y' })).root).toBe('/real/deep');
   });
 
+  it('writes in the vault the others were found inside of, when nothing says otherwise', () => {
+    const scope: Scope = {
+      members: [
+        open('/a', 'outer'),
+        { ...open('/a/x', 'x'), within: '/a' },
+        { ...gone('/a/y'), within: '/a' },
+      ],
+    };
+    expect(unwrap(resolveWriteTarget(scope)).root).toBe('/a');
+    expect(unwrap(resolveWriteTarget(scope, { cwd: '/elsewhere' })).root).toBe('/a');
+    expect(unwrap(resolveWriteTarget(scope, { cwd: '/a/x/doc' })).root).toBe('/a/x');
+    // Two outer vaults: still a choice to make.
+    expect(resolveWriteTarget({ members: [...scope.members, open('/b', 'beta')] })).toMatchObject({
+      ok: false,
+      error: { code: 'USAGE' },
+    });
+  });
+
   it('prefers the innermost member when vaults nest, and refuses duplicate names', () => {
     const nested: Scope = { members: [open('/a', 'x'), open('/a/inner', 'x')] };
     expect(unwrap(resolveWriteTarget(nested, { cwd: '/a/inner/doc' })).root).toBe('/a/inner');

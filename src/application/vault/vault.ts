@@ -135,23 +135,55 @@ export interface LoadScopeInput {
   readonly vaults?: readonly string[];
 }
 
-const openMember = async (deps: AppDeps, root: string): Promise<ScopeMember> => {
+/** The vault at `root`, followed by the vaults found inside it, outermost first. */
+const openMembers = async (
+  deps: AppDeps,
+  root: string,
+  within?: string,
+): Promise<ScopeMember[]> => {
+  const found = within !== undefined && { within };
   if (!(await deps.vaults.exists(root))) {
-    return { available: false, root, reason: `no ${VAULT_DIR}/config.yaml` };
+    return [{ available: false, root, reason: `no ${VAULT_DIR}/config.yaml`, ...found }];
   }
   const config = await deps.vaults.load(root);
   if (!config.ok) {
-    return { available: false, root, reason: config.error.message, error: config.error };
+    // Its `exclude` is not known, so nothing is looked for inside it.
+    return [
+      { available: false, root, reason: config.error.message, error: config.error, ...found },
+    ];
   }
   const realRoot = await deps.vaults.realRoot(root);
-  const vault = { root, ...(realRoot !== root && { realRoot }), config: config.value };
-  return { available: true, root, vault };
+  const inner = await deps.vaults.inner(root, config.value.exclude);
+  const vault = {
+    root,
+    ...(realRoot !== root && { realRoot }),
+    config: config.value,
+    ...(inner.length > 0 && { inner }),
+  };
+  const nested = await Promise.all(
+    inner.map((dir) => openMembers(deps, `${root.replace(/\/+$/, '')}/${dir}`, root)),
+  );
+  return [{ available: true, root, vault, ...found }, ...nested.flat()];
+};
+
+/** Each vault once, by its real root: one named in a scope may also be found inside another. */
+const openAll = async (deps: AppDeps, roots: readonly string[]): Promise<ScopeMember[]> => {
+  const seen = new Set<string>();
+  const members: ScopeMember[] = [];
+  for (const member of (await Promise.all(roots.map((root) => openMembers(deps, root)))).flat()) {
+    const key = member.available ? (member.vault.realRoot ?? member.root) : member.root;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    members.push(member);
+  }
+  return members;
 };
 
 /**
  * Scope resolution order: explicit `--vault` roots, then a named scope, then the nearest vault
  * from `cwd`. Members that cannot be opened stay in the scope as unavailable (decision A11), so
- * reads of the other members keep working and misses can be reported honestly (A6).
+ * reads of the other members keep working and misses can be reported honestly (A6). The vaults
+ * inside a member are members too (decision 0014).
  */
 export const loadScope = async (
   deps: AppDeps,
@@ -162,7 +194,7 @@ export const loadScope = async (
     return err(usage('Pass either --scope or --vault, not both'));
   }
   if (roots.length > 0) {
-    return ok({ members: await Promise.all(roots.map((root) => openMember(deps, root))) });
+    return ok({ members: await openAll(deps, roots) });
   }
   if (input.scope !== undefined) {
     const config = await deps.userConfig.load();
@@ -177,10 +209,10 @@ export const loadScope = async (
     }
     return ok({
       name: input.scope,
-      members: await Promise.all(definition.vaults.map((root) => openMember(deps, root))),
+      members: await openAll(deps, definition.vaults),
     });
   }
   const nearest = await openVault(deps, { cwd: input.cwd });
   if (!nearest.ok) return nearest;
-  return ok({ members: [{ available: true, root: nearest.value.root, vault: nearest.value }] });
+  return ok({ members: await openAll(deps, [nearest.value.root]) });
 };

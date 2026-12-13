@@ -10,11 +10,18 @@ import type { OpenVault } from '../vault/vault.js';
  */
 
 export type ScopeMember =
-  | { readonly available: true; readonly root: string; readonly vault: OpenVault }
+  | {
+      readonly available: true;
+      readonly root: string;
+      readonly vault: OpenVault;
+      /** Set when the vault was found inside another member: that member's root. */
+      readonly within?: string;
+    }
   | {
       readonly available: false;
       readonly root: string;
       readonly reason: string;
+      readonly within?: string;
       /** Why the configuration did not load; absent when there is none at `root`. */
       readonly error?: AppError;
     };
@@ -51,7 +58,8 @@ export interface WriteTargetSelector {
 
 /**
  * Invariant 7: a composite scope is read-only. A write needs exactly one vault: the only
- * member, the one named by the caller, or the one the working directory is inside of.
+ * member, the one named by the caller, the innermost one the working directory is inside of, or
+ * the one that all the others were found inside of.
  */
 export const resolveWriteTarget = (
   scope: Scope,
@@ -96,6 +104,10 @@ export const resolveWriteTarget = (
     const [innermost] = containing;
     if (innermost) return ok(innermost);
   }
+  // A vault with others inside it: outside all of them, a write is the outer vault's.
+  const outer = scope.members.filter((m) => m.within === undefined);
+  const [top] = outer;
+  if (top?.available && outer.length === 1) return ok(top.vault);
   if (open.length === 0) {
     return err(
       unavailable('No vault in this scope is available', { roots: unavailableRoots(scope) }),

@@ -14,7 +14,8 @@ import {
   unlink,
   writeFile,
 } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { glob } from 'tinyglobby';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { conflict, unavailable, validation, type AppError } from '../../domain/errors.js';
 import {
@@ -178,6 +179,34 @@ export const createVaultRepository = (): VaultRepository => ({
   exists: (root) => isFile(configPath(root)),
 
   realRoot: (root) => realpath(root).catch(() => root),
+
+  async inner(root, exclude) {
+    const marker = `/${VAULT_DIR}/${VAULT_CONFIG_FILE}`;
+    try {
+      // No wildcard matches a name that starts with a dot, so `.git` and the like are not walked.
+      const found = await glob([`**${marker}`], {
+        cwd: root,
+        ignore: [...exclude],
+        onlyFiles: true,
+        dot: false,
+      });
+      const dirs = found
+        .filter((file) => file.endsWith(marker))
+        .map((file) => file.slice(0, -marker.length))
+        .sort();
+      const direct = dirs.filter((dir) => !dirs.some((other) => dir.startsWith(`${other}/`)));
+      // A link may lead out of the vault, or back to it: neither is a vault inside this one.
+      const realRoot = await realpath(root);
+      const inside: string[] = [];
+      for (const dir of direct) {
+        const rel = relative(realRoot, await realpath(join(root, dir)));
+        if (rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)) inside.push(dir);
+      }
+      return inside;
+    } catch {
+      return []; // unreadable: the vault is opened as if it had none
+    }
+  },
 
   async load(root): Promise<Result<VaultConfig, AppError>> {
     let text: string;

@@ -57,6 +57,34 @@ terminal or with `--json`, `ofl` in such a directory is an error (exit 3), as an
 creates it. An `.ofl/` without a
 `config.yaml` is not a vault: it is completed, and the files in it stay.
 
+### A vault inside a vault
+
+A directory inside a vault becomes a vault of its own with `ofl init` there. Use it for a folder that
+needs its own rules; the others stay plain folders of the vault around them.
+
+```
+my-notes/            a vault
+  .ofl/
+  inbox/             a folder of my-notes
+  projects/
+    x/  .ofl/        the vault "x"
+    y/               a folder of my-notes
+```
+
+- **An entry belongs to the nearest vault above it.** `my-notes` no longer lists, indexes or writes
+  what is under `projects/x/`.
+- **From `my-notes` you see everything,** each entry with its vault, in the CLI and the TUI. From
+  inside `projects/x/` you see only `x`.
+- **A new entry goes to the vault around the working directory,** and `--in x` names another. Outside
+  all of them, as with `--vault ~/my-notes` from elsewhere, it goes to `my-notes`.
+- Inner vaults are found, not listed anywhere. One under a path that `exclude` matches, or under a
+  directory whose name starts with a dot, is not looked for. `ofl scope show` says what was found.
+- They share the Git repository of the directory they are in.
+
+An inner vault does not yet inherit templates, plugins or settings from the outer one: it has its own
+`.ofl/`. A link from an entry of the inner vault to one outside it resolves when the outer vault is
+open, not from within the inner one.
+
 ### `identity`
 
 A discriminated union on `strategy`; the `formatted` strategy carries one extra key:
