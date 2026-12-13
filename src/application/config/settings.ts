@@ -1,4 +1,11 @@
-import { DEFAULT_VERIFY_POLICY, VERIFY_POLICIES } from '../../domain/agents/permissions.js';
+import {
+  AGENT_ACTIONS,
+  DEFAULT_VERIFY_POLICY,
+  PERMISSIONS,
+  REVIEWABLE,
+  VERIFY_POLICIES,
+  type AgentAction,
+} from '../../domain/agents/permissions.js';
 import type { UserConfig } from '../ports.js';
 import { absoluteEntryPath, vaultConfigPath } from '../../domain/vault/paths.js';
 import { VAULT_DIR, type OpenVault, type VaultConfig } from '../../domain/vault/vault.js';
@@ -47,6 +54,10 @@ export interface PluginSummary {
 }
 
 const VERIFY = 'agents.verify';
+/** A limit of the vault on one action: `agents.delete`. */
+export const LIMIT_PREFIX = 'agents.';
+const isAction = (name: string): name is AgentAction =>
+  (AGENT_ACTIONS as readonly string[]).includes(name);
 
 const STATIC_SETTINGS: readonly SettingSpec[] = [
   {
@@ -147,6 +158,15 @@ const STATIC_SETTINGS: readonly SettingSpec[] = [
     default: DEFAULT_VERIFY_POLICY,
     description: 'When an entry an agent saved is unverified until a person verifies it',
   },
+  ...AGENT_ACTIONS.map((action): SettingSpec => ({
+    key: `${LIMIT_PREFIX}${action}`,
+    scope: 'vault',
+    section: 'Agent limits',
+    type: 'enum',
+    values: REVIEWABLE.includes(action) ? PERMISSIONS : ['allow', 'deny'],
+    default: 'allow',
+    description: `The most an agent may be allowed to ${action} here, whatever a person's own file says; an outer vault's limit applies too`,
+  })),
 ];
 
 export const PLUGIN_PREFIX = 'plugins.';
@@ -221,10 +241,13 @@ export const valueOf = (config: VaultConfig, key: string): SettingValue | undefi
       return config.identity.strategy === 'formatted' ? config.identity.format : undefined;
     case 'snapshot.push':
       return config.snapshot?.push ?? false;
-    default:
+    default: {
+      const action = key.startsWith(LIMIT_PREFIX) ? key.slice(LIMIT_PREFIX.length) : '';
+      if (isAction(action)) return config.agents?.limits?.[action] ?? 'allow';
       return key.startsWith(PLUGIN_PREFIX)
         ? config.plugins?.[key.slice(PLUGIN_PREFIX.length)] !== undefined
         : undefined;
+    }
   }
 };
 

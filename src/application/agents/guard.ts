@@ -203,6 +203,10 @@ export const guardAgent = (deps: AppDeps, actor: Actor, cwd: string): AgentGuard
       },
       update: (root) => Promise.resolve(ownConfiguration(root)),
     },
+    userConfig: {
+      ...deps.userConfig,
+      setAgentRules: () => Promise.resolve(ownConfiguration(deps.userConfig.path())),
+    },
     templates: {
       ...deps.templates,
       writeTemplate: (root) => Promise.resolve(ownConfiguration(root)),

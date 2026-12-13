@@ -343,7 +343,8 @@ agents:
 ```
 
 With the section an agent reaches only what it lists. Without it, only the vault around the directory
-it was started in. It is edited in the file: `ofl config` does not change the user configuration yet.
+it was started in. The [config screen](./agents.md#setting-it-in-the-tui) sets the rules of the vault
+it shows; `ofl config` does not change the user configuration yet.
 
 ### `tui` (proposed — not yet implemented)
 

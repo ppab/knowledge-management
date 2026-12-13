@@ -84,8 +84,9 @@ its folder blocked in the agent's own permissions.
 ## Consequences
 
 - The permissions are nested deeper than the settings catalog and the YAML editing of
-  [0010](./0010-settings-catalog-and-config-writes.md) reach today. Both need extending before the
-  config screen can edit them.
+  [0010](./0010-settings-catalog-and-config-writes.md) reach. The config screen edits them all the
+  same: a vault's limits are catalog settings, and a person's permissions for the vault shown are
+  settings read from and written to the user's file, where only the `agents` section is rewritten.
 - `FORBIDDEN` needs an exit code of its own, so that an agent can tell it from a `CONFLICT` and does
   not retry.
 - An agent's tool may ask for approval, or refuse, when `ofl` writes outside the session's folder. The

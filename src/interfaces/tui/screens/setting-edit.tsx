@@ -10,6 +10,11 @@ import {
   updateSettings,
   type SettingChange,
 } from '../../../application/config/update-settings.js';
+import {
+  grantConfirmations,
+  isGrantKey,
+  updateGrants,
+} from '../../../application/agents/grants.js';
 import { unavailable, type AppError } from '../../../domain/errors.js';
 import type { OpenVault } from '../../../domain/vault/vault.js';
 import { Confirm } from '../components/Confirm.js';
@@ -88,7 +93,36 @@ export const useSettingEdit = ({
     const refuse = (error: AppError) => {
       if (live) requestReload({ text: errorText(error), level: 'error' });
     };
+    /** A grant is the person's own setting: asked about and written to their file, not the vault's. */
+    const runGrants = async () => {
+      const key = changes[0]?.key ?? '';
+      if (!confirmed) {
+        const user = await deps.userConfig.load();
+        if (!live) return;
+        if (!user.ok) {
+          refuse(user.error);
+          return;
+        }
+        const questions = grantConfirmations(deps, stage.vault, user.value);
+        if (questions.length > 0) {
+          setStage({ kind: 'confirm', vault: stage.vault, changes, questions });
+          return;
+        }
+      }
+      const updated = await updateGrants(deps, stage.vault, changes);
+      if (!updated.ok) refuse(updated.error);
+      else if (!live) return;
+      else if (updated.value.written) requestReload({ text: `Saved ${key}`, level: 'info' });
+      else {
+        setStage(null);
+        notify(`${key} is unchanged`);
+      }
+    };
     const run = async () => {
+      if (changes.some(({ key }) => isGrantKey(key))) {
+        await runGrants();
+        return;
+      }
       if (!confirmed) {
         const asked = await changeConfirmations(deps, stage.vault, plugins, changes);
         if (!live) return;
@@ -122,6 +156,7 @@ export const useSettingEdit = ({
   // Until the reload replaces the screen the keyboard is owned, but idle.
   useInput(() => undefined, { isActive: stage?.kind === 'working' });
 
+  // A grant depends on no other setting, so the vault's catalog is all an editor looks things up in.
   const catalog: readonly SettingSpec[] = vault ? settingsFor(vault, plugins) : [];
   const view =
     stage?.kind === 'working' ? null : stage?.kind === 'confirm' ? (

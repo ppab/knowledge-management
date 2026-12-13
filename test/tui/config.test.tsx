@@ -70,7 +70,7 @@ describe('config screen', () => {
       },
       { plugins: [todosPlugin] },
     );
-    term = h.start([{ kind: 'list', cursor: 0 }], { rows: 30 });
+    term = h.start([{ kind: 'list', cursor: 0 }], { rows: 50 });
     await term.waitFor('No notes.');
     await term.press(' ');
     await term.waitFor(',  config');
@@ -157,7 +157,7 @@ describe('reload', () => {
       { kind: 'panel', id: 'todos.home', cursor: 0 },
       { kind: 'config', cursor: 1 },
     ];
-    term = h.start(stack);
+    term = h.start(stack, { rows: 40 });
     await term.waitFor('Config · monitor');
     h.edit((f) => {
       const { plugins: _plugins, ...config } = f.vaults.get('/vault')!;
@@ -428,7 +428,7 @@ describe('a vault that did not load at launch', () => {
     const frame = await term.waitFor('vault: Expected object');
     expect(frame).toContain('Invalid vault configuration in /work/.ofl/config.yaml');
     expect(frame).toContain('Vaults that did not load');
-    await term.press('G', 'k');
+    await term.press('G', 'k', 'k', 'k', 'k', 'k', 'k'); // above the five permissions
     expect(current(term.frame())).toMatch(/work +\/work +edit in file/);
     await term.press('o');
     await term.waitFor(() => h.editor.calls.length === 1);
@@ -527,6 +527,38 @@ describe('changing a setting on the screen', () => {
     await term.waitFor('T  todos');
     await term.press('T');
     await term.waitFor('d Mark done');
+  });
+
+  it('sets a limit of the vault on agents like any other setting', async () => {
+    const h = harness(() => undefined);
+    term = h.start(at('agents.delete'), { rows: 40 });
+    await term.waitFor((f) => /▸ delete +allow +default/.test(f));
+    await term.press(KEYS.enter, 'j', 'j', KEYS.enter); // allow, review, deny
+    await term.waitFor('Saved agents.delete');
+    expect(current(term.frame())).toMatch(/delete +deny/);
+    expect(configOf(h).agents).toEqual({ limits: { delete: 'deny' } });
+  });
+
+  it('changes what agents may do here in the user file, asking before the first rule', async () => {
+    const h = harness(() => undefined);
+    term = h.start(at('grants.delete'), { rows: 50 });
+    const frame = await term.waitFor((f) => /▸ delete +deny +default/.test(f));
+    expect(frame).toContain(`Agent permissions · ${USER_CONFIG}`);
+    expect(frame).toMatch(/ {2}edit +allow +default/);
+    await term.press(KEYS.enter, 'k', 'k', KEYS.enter); // from deny up to allow
+    await term.waitFor('agents reach only the vaults it lists');
+    expect(h.f.userConfig).not.toHaveProperty('agents');
+    await term.press('y');
+    await term.waitFor('Saved grants.delete');
+    expect(h.f.userConfig.agents).toEqual({
+      vaults: { '/vault': { read: 'allow', create: 'allow', edit: 'allow', delete: 'allow' } },
+    });
+    expect(current(term.frame())).toMatch(/▸ delete +allow *$/);
+
+    // Listed now: the next change is written without a question.
+    await term.press('k', KEYS.enter, 'j', KEYS.enter); // edit: allow → review
+    await term.waitFor('Saved grants.edit');
+    expect(h.f.userConfig.agents?.vaults['/vault']).toMatchObject({ edit: 'review' });
   });
 
   it('asks before removing the settings of a plugin', async () => {

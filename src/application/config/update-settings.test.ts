@@ -95,6 +95,18 @@ describe('updateSettings', () => {
     ]);
   });
 
+  it('sets and lifts a limit on agents, one action at a time', async () => {
+    const { update, now } = setup();
+    unwrap(await update(set('agents.delete', 'deny'), set('agents.edit', 'review')));
+    expect(now().agents).toEqual({ limits: { edit: 'review', delete: 'deny' } });
+    unwrap(await update(unset('agents.delete'), set('agents.verify', 'never')));
+    expect(now().agents).toEqual({ limits: { edit: 'review' }, verify: 'never' });
+    expect(await update(set('agents.read', 'review'))).toMatchObject({
+      ok: false,
+      error: { code: 'VALIDATION' },
+    });
+  });
+
   it('does not write a value that is already there', async () => {
     const { f, update } = setup();
     let writes = 0;

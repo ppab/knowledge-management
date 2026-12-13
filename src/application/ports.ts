@@ -1,4 +1,4 @@
-import type { Actor, AgentAction, AgentRules } from '../domain/agents/permissions.js';
+import type { Actor, AgentAction, AgentRules, Permission } from '../domain/agents/permissions.js';
 import type { AppError } from '../domain/errors.js';
 import type { UniqueSource } from '../domain/identity/identity.js';
 import type { Heading, AnyEntry } from '../domain/entry/entry.js';
@@ -392,6 +392,17 @@ export interface UserConfigRepository {
    * is left for the editor to create, so leaving without saving leaves no file behind.
    */
   ensureDir(): Promise<Result<void, AppError>>;
+  /**
+   * Sets what agents may do in the vault at `root`, under `agents.vaults`: each action named gets
+   * its value, or is removed when it has none, and the others stay. The vault is listed from then
+   * on, under the path the file already has for it or a new one. The file and its directory are
+   * made when missing. A result that is not a valid configuration, or that would lose a comment,
+   * is `VALIDATION` and leaves the file untouched.
+   */
+  setAgentRules(
+    root: string,
+    rules: Readonly<Partial<Record<AgentAction, Permission | null>>>,
+  ): Promise<Result<{ readonly written: boolean }, AppError>>;
 }
 
 /**

@@ -68,6 +68,28 @@ agents:
 - `ofl`'s own configuration is never changed by an agent: `config set`, and adding templates, are
   refused. `ofl init` is not.
 
+### Setting it in the TUI
+
+The config screen (`Space ,`) has three sections for the vault it shows:
+
+| Section           | File                  | What it sets                                                   |
+| ----------------- | --------------------- | -------------------------------------------------------------- |
+| Agents            | the vault's           | `verify`: when what an agent saved needs verifying             |
+| Agent limits      | the vault's           | the most an agent may be allowed per action, whoever allows it |
+| Agent permissions | yours (`~/.config/…`) | what you allow agents in this vault, per action                |
+
+`Enter` on a row chooses `allow`, `review` or `deny`. A permission marked `default` is a built-in
+rule, and one marked `inherited` comes from a vault around this one that the file lists.
+
+- **The first permission you change adds the `agents` section,** and the screen asks first: from then
+  on agents reach only the vaults it lists. The vault is written with the built-in rules it had, so
+  only what you changed changes.
+- A vault inside a listed one gets rules of its own when you change one there, starting from those
+  that applied; the screen asks first.
+- Only the `agents` section of your file is written. The rest stays byte for byte, and a change that
+  would lose a comment is refused.
+- The limits are also `ofl config set agents.delete deny`. The permissions have no command yet.
+
 What is refused is the error `FORBIDDEN`, exit code `8`, with the vault, the action and the actor in
 `details`. Retrying does not help. A vault the agent may not read is left out of a scope like one
 that does not open; asked for by its path, or when it is the only one, the answer is `FORBIDDEN`.
@@ -153,6 +175,7 @@ agent carries on.
 - `authors` and `contributors` in the frontmatter, and the actor on a revision other than in its
   message ([0012](./decisions/0012-agents-and-attribution.md)).
 - A view of the unverified entries in the TUI, and a key to verify one there.
+- `ofl config set` for the permissions in the user's file; the config screen sets them.
 - Templates that say what an entry must contain ([0015](./decisions/0015-templates-that-guide.md)),
   and a skill file.
 - An MCP server, for agents that cannot run commands.

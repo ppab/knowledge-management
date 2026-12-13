@@ -160,6 +160,8 @@ export interface ConfigRowsInput {
   /** The vault's templates; empty while they are not known. */
   readonly templates?: readonly TemplateListing[];
   readonly broken?: readonly BrokenVault[];
+  /** What the person allows agents in the vault, from the user's file; absent while not known. */
+  readonly grants?: readonly SettingReading[];
   readonly user: {
     readonly file: string;
     readonly config: UserConfig;
@@ -170,13 +172,14 @@ export interface ConfigRowsInput {
 
 /**
  * The config screen's rows, top to bottom: the vault's settings, its templates, its nested parts, the vaults
- * that did not load, the user's.
+ * that did not load, what the person allows agents in the vault, the user's.
  */
 export const configRows = ({
   vault,
   plugins,
   templates = [],
   broken = [],
+  grants = [],
   user,
 }: ConfigRowsInput): readonly ConfigRow[] => [
   ...(vault
@@ -188,6 +191,10 @@ export const configRows = ({
       ]
     : []),
   ...broken.map(brokenRow),
+  ...grants.map((grant) => ({
+    ...settingRow(grant, user.file),
+    section: `${grant.spec.section} · ${user.file}`,
+  })),
   ...readUserFileSettings(user.file, user.config).map((entry) => ({
     ...fileRow(entry),
     section: `${entry.section} · ${user.file}`,
