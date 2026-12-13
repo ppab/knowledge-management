@@ -104,3 +104,15 @@ describe('vault config publications key', () => {
     ).toMatchObject({ ok: false, error: { code: 'VALIDATION' } });
   });
 });
+
+describe('vault config identity key', () => {
+  it('names the key of a format that cannot be used', () => {
+    const yaml =
+      'vault:\n  id: V\n  name: v\nidentity: { strategy: formatted, format: "{vault}" }\n';
+    const parsed = parseVaultConfig(parse(yaml));
+    expect(parsed).toMatchObject({
+      ok: false,
+      error: { code: 'VALIDATION', details: { issues: [{ path: 'identity.format' }] } },
+    });
+  });
+});

@@ -1,4 +1,5 @@
 import type { AppDeps, ExternalEditor, FileWatcher } from '../application/ports.js';
+import { builtinStarterSource } from '../application/templates/starters.js';
 import { createUserConfigRepository } from './config/user-config.js';
 import { createExternalEditor } from './editor/external-editor.js';
 import { createFileWatcher } from './watch/file-watcher.js';
@@ -22,6 +23,7 @@ export const createDeps = (): AppDeps => ({
   markdown: createMarkdownParser(),
   frontmatter: createFrontmatterCodec(),
   templates: createTemplateRepository(),
+  starters: builtinStarterSource,
   revisions: createGitRevisionProvider(),
   releases: createGitReleaseProvider(),
   indexes: createSqliteIndexProvider(),

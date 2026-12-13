@@ -1,11 +1,27 @@
 # Plan — Config view and in-TUI vault setup
 
-Status: draft (2026-12-12) · closes issue #7 · companions:
+Status: implemented (2026-12-13) · closes issue #7 · companions:
 [configuration.md](../configuration.md) (the settings this edits; its §3 is the sketch this plan
 replaces), ADR [0003](../decisions/0003-workspace-layout-and-leader-key.md) (leader chords), ADR
 [0004](../decisions/0004-inkjs-ui-adoption.md) (TUI components), ADR
 [0007](../decisions/0007-destination-options.md) (`OptionSpec`, the pattern the settings catalog
-follows), ADR [0008](../decisions/0008-key-bindings-and-input-routing.md) (input routing).
+follows), ADR [0008](../decisions/0008-key-bindings-and-input-routing.md) (input routing), ADR
+[0010](../decisions/0010-settings-catalog-and-config-writes.md) (the settings catalog and config
+writes as built).
+
+> **As built.** The design below is the plan as agreed. Where it differs from
+> [ADR 0010](../decisions/0010-settings-catalog-and-config-writes.md), the ADR is right:
+>
+> - _Config writer:_ only `VaultRepository` has an `update`; no setting of the user configuration can
+>   be changed, so `UserConfigRepository` has none. An edit is spliced into the text, and the document
+>   is serialized only for shapes the splicing does not cover.
+> - _Settings catalog:_ `SettingSpec` also has `required`, and `confirm.ask` a third case,
+>   `when-removed`. Renaming a vault that a publication in its file lists by name is confirmed too.
+>   `updateSettings` also takes the plugins.
+> - _Reloading:_ a requested reload replaces the app without unmounting Ink, and follows a refused
+>   write as well as a successful one.
+> - _Form widgets:_ `TextField` and `EnumField` are built on the app's own dialog, line input and rows,
+>   not on `@inkjs/ui` or `Picker`.
 
 ## Context
 
@@ -247,8 +263,8 @@ starters.
   hit the bound is shown as `1000+`.
 
 - **Create.** `initVault` gains `plugins?: readonly string[]`; then `seedTemplates`. The vault
-  config is written first, so a template that fails to write is reported on the entry list as a
-  status and the vault still opens.
+  config is written first, so a template that fails to write does not undo it: the reason is
+  shown before the vault opens.
 - **After.** `runTui` loads the scope for the new vault and continues into the normal loop.
   `Esc` on the first step, or `q`, cancels; nothing is written before the review step is
   confirmed, so cancelling leaves no `.ofl/`.

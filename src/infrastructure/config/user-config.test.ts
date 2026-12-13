@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -44,6 +44,13 @@ describe('user config', () => {
       expect(await repo.load()).toMatchObject({ ok: false, error: { code: 'VALIDATION' } });
       await writeFile(repo.path(), 'scopes: {a: {vaults: [x]}\n');
       expect(await repo.load()).toMatchObject({ ok: false, error: { code: 'VALIDATION' } });
+    });
+
+    it('makes the directory for an editor without creating the file', async () => {
+      const repo = createUserConfigRepository({ XDG_CONFIG_HOME: join(home, 'new', 'xdg') }, home);
+      expect(await repo.ensureDir()).toMatchObject({ ok: true });
+      expect(await repo.ensureDir()).toMatchObject({ ok: true });
+      expect(await readdir(join(home, 'new', 'xdg', 'ofl'))).toEqual([]);
     });
 
     it('defaults to ~/.config when XDG_CONFIG_HOME is unset', () => {

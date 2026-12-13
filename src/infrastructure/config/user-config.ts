@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { parse as parseYaml } from 'yaml';
@@ -62,6 +62,14 @@ export const createUserConfigRepository = (
   const path = userConfigPath(env, home);
   return {
     path: () => path,
+    async ensureDir() {
+      try {
+        await mkdir(dirname(path), { recursive: true });
+      } catch (cause) {
+        return err(unavailable(`Cannot create ${dirname(path)}`, { cause: String(cause) }));
+      }
+      return ok(undefined);
+    },
     async load() {
       let text: string;
       try {

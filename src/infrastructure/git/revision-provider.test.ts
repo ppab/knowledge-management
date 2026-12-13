@@ -39,6 +39,47 @@ afterAll(() => rm(base, { recursive: true, force: true }));
 
 const note = (body: string) => `---\nid: N1\ntitle: Entry\n---\n\n${body}\n`;
 
+describe('git revision provider — making a repository', () => {
+  it('finds the repository that holds a directory, at any depth', async () => {
+    // The answer must not depend on the language git would speak.
+    const spanish = { LC_ALL: 'en_US.UTF-8', LANGUAGE: 'es' };
+    const provider = createGitRevisionProvider({ env: { ...env, ...spanish } });
+    expect(unwrap(await provider.isRepository(repo))).toBe(true);
+    expect(unwrap(await provider.isRepository(vault))).toBe(true);
+    expect(unwrap(await provider.isRepository(base))).toBe(false);
+  });
+
+  it('makes one, with nothing recorded or staged', async () => {
+    const dir = join(base, 'fresh');
+    await mkdir(dir);
+    await writeFile(join(dir, 'n.md'), note('x'));
+    const provider = createGitRevisionProvider({ env });
+    expect(unwrap(await provider.isRepository(dir))).toBe(false);
+    unwrap(await provider.init(dir));
+    expect(unwrap(await provider.isRepository(dir))).toBe(true);
+    expect(unwrap(await provider.status(dir, 'n.md'))).toEqual({ kind: 'unrecorded' });
+    const { stdout } = await exec('git', ['status', '--porcelain'], { cwd: dir });
+    expect(stdout).toBe('?? n.md\n');
+  });
+
+  it('answers UNAVAILABLE without git, and gives its reason when it refuses', async () => {
+    const none = createGitRevisionProvider({ env: { ...env, PATH: base } });
+    for (const answer of [await none.isRepository(base), await none.init(base)]) {
+      expect(answer).toMatchObject({ ok: false, error: { code: 'UNAVAILABLE' } });
+    }
+    const dir = join(base, 'blocked');
+    await mkdir(dir);
+    await writeFile(join(dir, '.git'), 'not a repository');
+    expect(await createGitRevisionProvider({ env }).init(dir)).toMatchObject({
+      ok: false,
+      error: {
+        code: 'INTERNAL',
+        message: expect.stringMatching(/^git init exited 128: ./) as unknown,
+      },
+    });
+  });
+});
+
 describe('git revision provider', () => {
   it('treats a directory outside any repository as unversioned', async () => {
     const plain = join(base, 'plain');

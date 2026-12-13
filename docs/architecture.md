@@ -57,7 +57,7 @@ src/
 ├── domain/         vault · scope · note · identity · reference · calendar · revision
 │                   · publishing · text-edit
 ├── application/    vault · notes · references · search · calendar · history · templates
-│                   · publishing · index · doctor · ports.ts
+│                   · publishing · index · doctor · config · ports.ts
 ├── infrastructure/ filesystem · markdown · yaml · sqlite · git · identity · editor · config
 │                   · watcher
 └── interfaces/     cli · tui
@@ -157,13 +157,14 @@ a classification a plugin may own. `classify` sets or clears it. The core stays 
 
 | Area       | Use cases                                                                                                                                                                                     |
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| vault      | `initVault`, `locateVault`, `loadScope` (named / explicit vault paths / nearest)                                                                                                              |
+| vault      | `initVault`, `setUpVault` (`initVault`, then starters and repository), `suggestEntriesDirs`, `openVault`, `loadScope` (named / explicit vault paths / nearest)                                |
+| config     | `readSettings`, `changeConfirmations`, `updateSettings` over the settings catalog ([decision 0010](./decisions/0010-settings-catalog-and-config-writes.md))                                   |
 | notes      | `listNotes`, `showNote`, `createEntry`, `editNote` (external editor), `adoptNote`, `saveNote`                                                                                                 |
 | references | `resolveTarget`, `addReference(source, target, location, label?)`, `removeReference(source, range)`, `wrapSelectionAsReference`, `wrapSelectionAsExternalLink`, `listReferences`, `backlinks` |
 | search     | `searchNotes(query, scope)`, `lookupByTitleOrAlias`                                                                                                                                           |
 | calendar   | `bindDate`, `unbindDate`, `notesOnDate`, `datesInRange`                                                                                                                                       |
 | history    | `listRevisions`, `readRevision`, `diffRevisions`, `revisionStatus` (modified since last revision?)                                                                                            |
-| templates  | `renderTemplate`, `insertSnippet`                                                                                                                                                             |
+| templates  | `renderTemplate`, `insertSnippet`, `listVaultTemplates`, `seedTemplates` (copies starters into the vault)                                                                                     |
 | publishing | `planPublication` (pure) → `executePublication`; destinations (markdown / html / astro) render and lay out, the plan is destination-agnostic                                                  |
 | index      | `rebuildIndex`, `refreshIndex(paths)`, `indexStatus`                                                                                                                                          |
 | doctor     | `diagnose` → duplicate ids, unidentified notes, dangling references, stale index, unavailable vaults                                                                                          |
@@ -173,21 +174,22 @@ exceptions.
 
 ### Ports (`application/ports.ts`)
 
-| Port                 | Adapter    | Contract                                                                                                                                                                         |
-| -------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `VaultLocator`       | filesystem | `findNearest(cwd)`, `open(path)` → validated config                                                                                                                              |
-| `EntryStore`         | filesystem | `list(globs)`, `read(path) → {source, version}`, `write(path, source, {expectedVersion?})` → `Ok                                                                                 | Conflict`, `exists(path)` |
-| `MarkdownDocument`   | remark     | `parse(source) → ParsedNote {frontmatterRange, title, headings[], references[], textSpans[]}`; `locate(parsed, InsertionLocation) → offset`; `render → RenderedLine[]`; `toHtml` |
-| `FrontmatterCodec`   | yaml       | `read(source)`, `set(source, key, value) → TextEdit` preserving everything else                                                                                                  |
-| `EntryIndex`         | sqlite     | `upsert`, `remove`, `clear`, `findById`, `findByAlias`, `findByTitle`, `search`, `byDate`, `outgoing`, `backlinks`, `stats`                                                      |
-| `IdentityStrategy`   | identity   | `generate(ctx) → EntryId` for `ulid` / `uuidv7` / `formatted`                                                                                                                    |
-| `RevisionProvider`   | git        | `status`, `list` (follows renames), `read(revision)`, `record(path, message)`; an unversioned vault is a status, not an error; diffs are computed in the domain (`unifiedDiff`)  |
-| `TemplateRepository` | filesystem | `getTemplate`, `getSnippet`, `list`                                                                                                                                              |
-| `OutputStore`        | filesystem | `write(dir, path, content)` for publication output: absolute `dir`, relative POSIX `path` validated inside it, mkdir -p, atomic; never reads, lists or deletes                   |
-| `ExternalEditor`     | editor     | `open(file, {command?})` — vault `editor:` → `$VISUAL` → `$EDITOR` → `nvim`; CLI spawns directly, TUI suspends Ink first                                                         |
-| `FileWatcher`        | chokidar   | TUI-only; `watch(roots, onChange)` batches `.md` changes per tick, ignores dot directories; the next read refreshes the index                                                    |
-| `UserConfig`         | config     | named scopes in `$XDG_CONFIG_HOME/ofl/config.yaml`                                                                                                                               |
-| `Clock`              |            |                                                                                                                                                                                  |
+| Port                 | Adapter    | Contract                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| -------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `VaultRepository`    | filesystem | `findNearest(cwd)`, `exists`, `load(root)` → validated config; `survey(dir)` looks at a directory that may become a vault, bounded; `create(root, config)`, undone if it fails; `update(root, changes)` edits single keys of the config file, in place where it can (decision 0010): the result is validated first, atomic, `CONFLICT` if the file changed meanwhile, short of a write between that check and the rename (no lock) |
+| `EntryStore`         | filesystem | `list(globs)`, `read(path) → {source, version}`, `write(path, source, {expectedVersion?})` → `Ok                                                                                                                                                                                                                                                                                                                                   | Conflict`, `exists(path)` |
+| `MarkdownDocument`   | remark     | `parse(source) → ParsedNote {frontmatterRange, title, headings[], references[], textSpans[]}`; `locate(parsed, InsertionLocation) → offset`; `render → RenderedLine[]`; `toHtml`                                                                                                                                                                                                                                                   |
+| `FrontmatterCodec`   | yaml       | `read(source)`, `set(source, key, value) → TextEdit` preserving everything else                                                                                                                                                                                                                                                                                                                                                    |
+| `EntryIndex`         | sqlite     | `upsert`, `remove`, `clear`, `findById`, `findByAlias`, `findByTitle`, `search`, `byDate`, `outgoing`, `backlinks`, `stats`                                                                                                                                                                                                                                                                                                        |
+| `IdentityStrategy`   | identity   | `generate(ctx) → EntryId` for `ulid` / `uuidv7` / `formatted`                                                                                                                                                                                                                                                                                                                                                                      |
+| `RevisionProvider`   | git        | `isRepository(dir)`, `init(dir)`, `status`, `list` (follows renames), `read(revision)`, `record(path, message)`; an unversioned vault is a status, not an error; diffs are computed in the domain (`unifiedDiff`)                                                                                                                                                                                                                  |
+| `TemplateRepository` | filesystem | `getTemplate`, `getSnippet`, `listTemplates`, `templateFiles` (the vault's own), `writeTemplate` (creates one, `CONFLICT` if there is a file)                                                                                                                                                                                                                                                                                      |
+| `StarterSource`      | built in   | `list()` → starter templates as plain data (name, description, source); the set that ships with ofl is `application/templates/starters.ts`                                                                                                                                                                                                                                                                                         |
+| `OutputStore`        | filesystem | `write(dir, path, content)` for publication output: absolute `dir`, relative POSIX `path` validated inside it, mkdir -p, atomic; never reads, lists or deletes                                                                                                                                                                                                                                                                     |
+| `ExternalEditor`     | editor     | `open(file, {command?})` — vault `editor:` → `$VISUAL` → `$EDITOR` → `nvim`; the TUI ends its render first (§6)                                                                                                                                                                                                                                                                                                                    |
+| `FileWatcher`        | chokidar   | TUI-only; `watch(roots, onChange)` batches `.md` changes per tick, ignores dot directories; the next read refreshes the index                                                                                                                                                                                                                                                                                                      |
+| `UserConfig`         | config     | named scopes in `$XDG_CONFIG_HOME/ofl/config.yaml`; `ensureDir()` creates its directory so an editor can save a file that does not exist yet                                                                                                                                                                                                                                                                                       |
+| `Clock`              |            |                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 ### Persistence contracts
 
@@ -197,9 +199,9 @@ exceptions.
 vault:
   id: 01K...
   name: monitor
-notes:
+entries:
   include: ['docs/**/*.md']
-  exclude: ['node_modules/**', '.git/**']
+  exclude: ['**/node_modules/**', '.git/**']
 identity:
   strategy: ulid | uuidv7 | formatted
   format: '{vault}-{type}-{date}-{ulid}' # formatted only
@@ -302,7 +304,9 @@ message. This guarantees we never split emphasis, links or code spans.
 ## 5. CLI
 
 ```
-ofl init [--name <n>] [--dir <notes-dir>] [--identity ulid|uuidv7|formatted --format "..."]   # --dir asked for when interactive
+ofl                                       # the TUI; where there is no vault, the setup flow that makes one
+ofl init [--name <n>] [--dir <notes-dir>] [--identity ulid|uuidv7|formatted --format "..."]
+         [--plugins <a,b>] [--templates <a,b>]   # --dir asked for when interactive; --templates: starters to copy
 ofl list [--tag <t>] [--date <d>|<from>..<to>] [--vault <name>] [--unidentified]
 ofl show <id|alias> [--raw] [--at <rev>]
 ofl search <words...> [--limit <n>]        # trailing * on a word matches prefixes
@@ -324,7 +328,10 @@ ofl release <name> [--no-push] [--remote <r>] [--dry-run]   # annotated tag rele
 ofl index rebuild | status
 ofl doctor [--fix]
 ofl scope list | show [<name>]
-ofl capabilities --json
+ofl config show [--user]                  # settings with values, defaults and file; --user: the user config
+ofl config set <key> <value...> [--in <vault>] [--yes]   # one vault setting; --yes: do not ask to confirm
+ofl config unset <key> [--in <vault>] [--yes]            # back to the default
+ofl capabilities --json                   # commands, exit codes, plugins, the settings catalog, starter templates
 
 Global: --scope <name> | --vault <path> (repeatable)  (default: nearest vault from cwd)
         --json  --dry-run  --no-interactive  --cwd <dir>
@@ -353,12 +360,13 @@ Its visual pass is in: colours come from `theme.ts` by role and vanish under `NO
 footer shows hints as `key label` pairs (key in the accent colour); the cursor row of every
 table is marked `▸`; prompts and pickers are rounded bordered dialogs. The leader is in too
 (`chords.tsx`): `Space` on any screen opens a which-key popup listing that screen's chords
-(home panel jumps, note panel toggles, `b` back, `q` quit); the next key runs one, `Esc` cancels,
+(home panel jumps, note panel toggles, `b` back, `,` config, `q` quit); the next key runs one, `Esc` cancels,
 an unbound key says so in the status line, and inside a prompt `Space` is a space. The column
 workspace itself is still to come.
 
 | Screen     | Keys                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Setup`    | shown by `ofl` where there is no vault; one question per step, then a review · `Enter` next, or create on the review · `Esc` back a step, or leave from the first · `j/k` move · `Space` mark · `q` leave, except while typing ([configuration.md](./configuration.md) §1)                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `NoteList` | `j/k` move · `g/G` ends · `/` search · `t` tag filter · `Enter` open · `c` create (title, then a template, each row showing the path it would write; `default` alone still asks) · `Space` menu · `Esc` clear filters · `q` quit                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `NoteView` | vim motions `h/j/k/l`, `w/b/e`, `0/^/$`, `{/}`, `gg/G`, `Ctrl-d/u/f/b`, arrows, page keys · `Tab`/`Shift-Tab` next/previous reference · `Enter` follow the one under the cursor · `Ctrl-o`/`Backspace`/`Esc` back · `o` edit (opens the editor) · `s` save revision · `i`/`a` reference before/after the word under the cursor · `I` reference at a location · `x` remove the reference under the cursor (a labelled one leaves its label as prose; a bare one goes with one adjacent space, or its whole list line) · `v` select · `H` history · `Space` menu (`m` metadata, `B` backlinks, plugin panels, `b` back, home panels, `q` quit)                                 |
 | selection  | the same motions extend · `v` restart here · `r` reference (opens picker) · `u` external link (prompts URL) · `Esc` cancel                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
@@ -366,6 +374,7 @@ workspace itself is still to come.
 | `Day`      | the notes bound to one day with tags and the first two body lines · `j/k` move · `h/l` neighbouring day · `t` today · `Enter` open · `b` bind · `x` unbind · `Esc` back                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `Picker`   | type to search (scope-wide, interleaved by vault) · `Enter` select → location prompt (end / heading / references) · `Esc`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `History`  | `j/k` · `Enter` view at revision full screen · `d` diff against working · on terminals of 100+ columns the selected revision previews beside the list (its content, or with `d` the diff; `Ctrl-d/u` scroll the preview)                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `Config`   | `Space ,` from any screen; one vault's settings and the user's · `j/k` move · `g/G` ends · `Enter` change the setting (a switch flips, others open a field) or, on its row, add starter templates · `o` edit the row's file, if it has one · `e` all problems of a broken file · `v` pick the vault (composite scope) · `Esc` back ([configuration.md](./configuration.md) §3)                                                                                                                                                                                                                                                                                               |
 
 Header shows title, vault, id, and `●` when the file differs from its last revision (or has
 none yet); in a versioned vault a two-cell gutter marks the lines changed since the last saved
@@ -383,12 +392,43 @@ open: `j/k` move its cursor, `Enter` opens the row's note, its action keys run, 
 a plugin's chordless note panel shows automatically for notes of the types it owns. References
 render as the label or the target's title, coloured by resolution and marked `[missing]`,
 `[ambiguous]` or `[unavailable]`; `Enter` on one of those explains instead of navigating. The
-TUI runs on the alternate screen and refuses to start without a TTY (exit 2). `ofl edit <id>`
+TUI runs on the alternate screen and refuses to start without a TTY (exit 2; 3 when there is no
+vault either). `ofl edit <id>`
 runs the same editor adapter from the CLI.
 
-External editor from the TUI: Ink's `suspendTerminal` hands the terminal over, the editor runs
-with `stdio: inherit`, and Ink repaints on return
-([decision 0002](./decisions/0002-editor-handoff.md)).
+External editor from the TUI: `runTui` is a loop around Ink's render. `requestEdit` ends the
+current render, the watcher stops and stdin is released, the editor runs with `stdio: inherit`
+([decision 0002](./decisions/0002-editor-handoff.md)), and the next pass renders again from the
+preserved screen stack.
+
+**Starting without a vault.** The root command hands `runTui` either a loaded scope or
+`{ setupIn: dir }`. It chooses setup only when the scope would be the nearest vault (no `--vault`, no
+`--scope`), `findNearest` answers that there is none, and there is a terminal; a vault that is found
+but does not load stays an error. After the splash, `runTui` renders `Setup` as an Ink root of its
+own, over a scope with no members, then loads the scope through the same `loadScope` a reload uses
+and enters the loop above with the outcome as its first status. `Setup` takes its suggestions from
+`VaultRepository.survey` (bounded in depth and entries, links not followed) and writes through
+`setUpVault`, which `ofl init` uses too: `initVault`, then the starter templates, then
+`RevisionProvider.init`. `VaultRepository.create` writes `config.yaml` last and takes back what it
+made if it fails, so a failed attempt leaves no vault; after it, failures are part of the outcome,
+and `Setup` shows them before it ends.
+
+**Reloading the configuration.** The scope and the plugin registry are built from the
+configuration, and the watcher never reports anything under `.ofl/`, so `runTui` holds them as one
+`TuiEnvironment` and replaces it as a whole: after `requestReload`, which the config screen
+calls once a setting is written (or refused) with the status to show next, and after every editor
+handoff that started on the config screen. A requested reload replaces the `<App>` within the running
+render, so the terminal stays in raw mode on the alternate screen. `reloadEnvironment` loads the scope through the
+`loadScope` the CLI supplies (the same `--vault`, `--scope` and working directory the process
+started with), then builds the registry, reserved chords included. The watcher is restarted
+only when the scope's vaults changed. Any failure leaves the previous scope and registry in use and sets `configError`,
+which the config screen shows. A vault that was open and whose file no longer loads counts as a
+failure too, although `loadScope` itself reports it as an unavailable member; so does a scope left
+with no vault at all. A setting is written by `updateSettings`, the same use case behind
+`ofl config set`, from a flow that owns the keyboard until the reload
+([decision 0010](./decisions/0010-settings-catalog-and-config-writes.md)). Screens whose subject is gone after a reload (a disabled plugin's panel, an
+entry in a renamed vault) say so and can be left as usual; the config screen falls back to the
+default vault.
 
 As built in M6: the note screen keeps a text cursor (in its stack entry) that rests on the
 first text of the note and moves with vim motions; the view scrolls to keep it on screen.

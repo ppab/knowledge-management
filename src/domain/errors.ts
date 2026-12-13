@@ -29,3 +29,13 @@ export const unavailable = (message: string, details?: Record<string, unknown>):
   appError('UNAVAILABLE', message, details);
 export const usage = (message: string, details?: Record<string, unknown>): AppError =>
   appError('USAGE', message, details);
+
+/**
+ * Why something failed, in one line: the message, and the system's reason when that is behind it.
+ * A path in it is left out when it is that of a temporary file.
+ */
+export const failureReason = ({ message, details }: AppError): string => {
+  if (typeof details?.cause !== 'string') return message;
+  const [line = ''] = details.cause.split('\n');
+  return `${message}: ${line.replace(/^Error: /, '').replace(/, \w+ '[^']*\.tmp'.*$/, '')}`;
+};

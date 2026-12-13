@@ -71,6 +71,18 @@ export type Screen =
       readonly revision: string;
       readonly scroll: number;
     }
+  /** One vault's settings and the user's, as rows. */
+  | {
+      readonly kind: 'config';
+      /** Index among the setting rows; headings are not counted. */
+      readonly cursor: number;
+      /** Key of the row under the cursor; wins over `cursor` while there is such a row. */
+      readonly row?: string;
+      /** Root of the vault shown; absent, or no longer in the scope: the default one. */
+      readonly vault?: string;
+      /** Key of the setting being edited, while one is. */
+      readonly editing?: string;
+    }
   /** A revision against the working file. */
   | {
       readonly kind: 'diff';

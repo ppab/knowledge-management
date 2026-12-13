@@ -1,11 +1,23 @@
-import { lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
+import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { unwrap } from '../../domain/result.js';
 import { asVaultId, defaultVaultConfig } from '../../domain/vault/vault.js';
 import { createEntryStore } from './entry-store.js';
-import { createVaultRepository } from './vault-repository.js';
+import { createVaultRepository, replaceFile } from './vault-repository.js';
 
 let root: string;
 beforeEach(async () => {
@@ -39,16 +51,179 @@ describe('vault repository', () => {
     expect((await readdir(nested)).sort()).toEqual(['.ofl', 'journal']);
   });
 
+  it('completes an .ofl without a configuration, replacing nothing in it', async () => {
+    await mkdir(join(root, '.ofl', 'cache'), { recursive: true });
+    await writeFile(join(root, '.ofl', 'cache', '.gitignore'), 'mine');
+    const config = defaultVaultConfig(asVaultId('V1'), 'test');
+    expect(await vaults.findNearest(root)).toBeNull();
+    unwrap(await vaults.create(root, config));
+    expect(await readFile(join(root, '.ofl', 'cache', '.gitignore'), 'utf8')).toBe('mine');
+    expect(unwrap(await vaults.load(root))).toEqual(config);
+
+    expect(await vaults.create(root, { ...config, name: 'other' })).toMatchObject({ ok: false });
+    expect(unwrap(await vaults.load(root)).name).toBe('test');
+  });
+
+  it('takes back what it made when it fails, and only that', async () => {
+    const config = defaultVaultConfig(asVaultId('V1'), 'test');
+    await writeFile(join(root, 'notes'), 'a file where the directory would go');
+    const include = ['notes/deep/**/*.md'];
+    expect(await vaults.create(root, { ...config, include })).toMatchObject({
+      ok: false,
+      error: { code: 'UNAVAILABLE' },
+    });
+    expect(await readdir(root)).toEqual(['notes']);
+
+    // A dangling link is no configuration, but it is in the way of one.
+    await mkdir(join(root, '.ofl', 'templates'), { recursive: true });
+    await symlink(join(root, 'gone'), join(root, '.ofl', 'config.yaml'));
+    const journal = { ...config, include: ['journal/a/**/*.md'] };
+    expect(await vaults.create(root, journal)).toMatchObject({ ok: false });
+    expect((await readdir(root)).sort()).toEqual(['.ofl', 'notes']);
+    expect((await readdir(join(root, '.ofl'))).sort()).toEqual(['config.yaml', 'templates']);
+  });
+
+  it('takes back the parents of a directory it could not make', async () => {
+    const config = defaultVaultConfig(asVaultId('V1'), 'test');
+    await mkdir(join(root, 'mine'));
+    const include = [`mine/new/${'n'.repeat(300)}/**/*.md`];
+    expect(await vaults.create(root, { ...config, include })).toMatchObject({ ok: false });
+    expect(await readdir(root, { recursive: true })).toEqual(['mine']);
+  });
+
   it('rejects invalid configuration with details', async () => {
     await mkdir(join(root, '.ofl'));
     await writeFile(join(root, '.ofl', 'config.yaml'), 'vault:\n  name: x\n');
     const loaded = await vaults.load(root);
-    expect(loaded).toMatchObject({ ok: false, error: { code: 'VALIDATION' } });
+    expect(loaded).toMatchObject({
+      ok: false,
+      error: { code: 'VALIDATION', details: { file: join(root, '.ofl', 'config.yaml') } },
+    });
     await writeFile(
       join(root, '.ofl', 'config.yaml'),
       'vault: {id: v, name: x}\nidentity: {strategy: formatted, format: "{vault}"}\n',
     );
     expect(await vaults.load(root)).toMatchObject({ ok: false, error: { code: 'VALIDATION' } });
+  });
+});
+
+describe('vault repository — update', () => {
+  const vaults = createVaultRepository();
+  const FILE = `# personal notes
+vault:
+  id: V1
+  name:   test # shown in the header
+
+entries:
+  include: [ 'notes/**/*.md' ]   # only these
+plugins:
+  todos:
+  # goals: {}
+`;
+  let file: string;
+  const text = () => readFile(file, 'utf8');
+  /** What is in the directory of the configuration besides the file: no temporary is left. */
+  const others = async (dir = join(root, '.ofl')) =>
+    (await readdir(dir)).filter((name) => name !== 'config.yaml');
+
+  beforeEach(async () => {
+    await mkdir(join(root, '.ofl'));
+    file = join(root, '.ofl', 'config.yaml');
+    await writeFile(file, FILE);
+  });
+
+  it('changes only what it is told to, and loads back', async () => {
+    const changes = [
+      { key: 'vault.name', value: 'work' },
+      { key: 'plugins.courses', value: {} },
+      { key: 'plugins.todos', unset: true },
+      { key: 'snapshot.push', value: true },
+    ] as const;
+    const updated = unwrap(await vaults.update(root, changes));
+    expect(updated.written).toBe(true);
+    expect(await text()).toBe(
+      `${FILE.replace('  test #', '  work #').replace('  todos:\n', '').replace('  # goals: {}\n', '  # goals: {}\n  courses: {}\n')}snapshot:\n  push: true\n`,
+    );
+    expect(unwrap(await vaults.load(root))).toEqual(updated.config);
+    expect(await others()).toEqual([]);
+  });
+
+  it('does not touch the file when nothing changes', async () => {
+    const before = await stat(file);
+    const updated = unwrap(await vaults.update(root, [{ key: 'editor', unset: true }]));
+    expect(updated).toMatchObject({ written: false, config: { name: 'test' } });
+    expect((await stat(file)).ino).toBe(before.ino);
+  });
+
+  it.each([
+    [{ key: 'entries.include', value: [] }, 'entries.include'],
+    [{ key: 'vault.name', unset: true }, 'vault.name'],
+    [{ key: 'identity.strategy', value: 'nope' }, 'identity.strategy'],
+  ] as const)('refuses %j, which would not load, and leaves the file', async (change, path) => {
+    expect(await vaults.update(root, [{ key: 'editor', value: 'vi' }, change])).toMatchObject({
+      ok: false,
+      error: { code: 'VALIDATION', details: { file, issues: [{ path }] } },
+    });
+    expect(await text()).toBe(FILE);
+    expect(await others()).toEqual([]);
+  });
+
+  it('refuses a file it cannot parse or read', async () => {
+    await writeFile(file, 'vault: [\n');
+    expect(await vaults.update(root, [{ key: 'editor', value: 'vi' }])).toMatchObject({
+      ok: false,
+      error: { code: 'VALIDATION', details: { file } },
+    });
+    expect(await text()).toBe('vault: [\n');
+    await rm(file);
+    expect(await vaults.update(root, [{ key: 'editor', value: 'vi' }])).toMatchObject({
+      ok: false,
+      error: { code: 'UNAVAILABLE' },
+    });
+  });
+
+  it('refuses a file that is not UTF-8, whose bytes it would not write back', async () => {
+    const latin1 = Buffer.from(`# bo\u00EEte\n${FILE}`, 'latin1');
+    await writeFile(file, latin1);
+    expect(await vaults.update(root, [{ key: 'vault.name', value: 'm' }])).toMatchObject({
+      ok: false,
+      error: { code: 'VALIDATION', message: expect.stringContaining('UTF-8') as string },
+    });
+    expect((await readFile(file)).equals(latin1)).toBe(true);
+  });
+
+  it('answers CONFLICT when the file changed while it was being edited', async () => {
+    const pending = replaceFile(file, FILE, 'vault: { id: V1, name: mine }\n');
+    const other = FILE.replace('test', 'theirs');
+    writeFileSync(file, other); // before the pending write gets to compare
+    expect(await pending).toMatchObject({ ok: false, error: { code: 'CONFLICT' } });
+    expect(await text()).toBe(other);
+    expect(await others()).toEqual([]);
+  });
+
+  it('writes through a symlink and keeps the mode of the file', async () => {
+    const dotfiles = join(root, 'dotfiles');
+    await mkdir(dotfiles);
+    const target = join(dotfiles, 'ofl.yaml');
+    await writeFile(target, FILE);
+    await chmod(target, 0o660); // beyond what the umask usually lets through
+    await rm(file);
+    await symlink('../dotfiles/ofl.yaml', file);
+    unwrap(await vaults.update(root, [{ key: 'vault.name', value: 'linked' }]));
+    expect((await lstat(file)).isSymbolicLink()).toBe(true);
+    expect(await readFile(target, 'utf8')).toBe(FILE.replace('test', 'linked'));
+    expect((await stat(target)).mode & 0o777).toBe(0o660);
+    expect(await readdir(dotfiles)).toEqual(['ofl.yaml']);
+  });
+
+  it('does not replace a file it may not write', async () => {
+    if (process.getuid?.() === 0) return; // root may write anything
+    await chmod(file, 0o444);
+    expect(await vaults.update(root, [{ key: 'editor', value: 'vi' }])).toMatchObject({
+      ok: false,
+      error: { code: 'UNAVAILABLE' },
+    });
+    expect(await text()).toBe(FILE);
   });
 });
 

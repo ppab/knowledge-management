@@ -8,24 +8,54 @@ There are two configuration files, at two scopes:
 
 Both are YAML, validated with Zod (`src/infrastructure/config/{vault,user}-config.ts`). A missing
 user config is treated as empty; an invalid vault config is a `VALIDATION` error at vault open,
-reporting the offending `path` and message rather than crashing.
+reporting the file, the offending `path` and message rather than crashing.
 
 > The per-type schema a plugin adds to its own notes is a different thing — those are _fields_, not
 > configuration. See [plugins.md](./plugins.md) §2.
 
 ## 1. Vault configuration — `.ofl/config.yaml`
 
-| Key             | Type                     | Required | Default              | Notes                                         |
-| --------------- | ------------------------ | -------- | -------------------- | --------------------------------------------- |
-| `vault.id`      | string                   | yes      | —                    | permanent identity; never edited by hand      |
-| `vault.name`    | string                   | yes      | —                    | display name                                  |
-| `notes.include` | string[] (globs)         | no       | `['**/*.md']`        | at least one entry                            |
-| `notes.exclude` | string[] (globs)         | no       | `[]`                 |                                               |
-| `identity`      | union (below)            | no       | `{ strategy: ulid }` | how new note ids are minted                   |
-| `editor`        | string                   | no       | —                    | overrides `$EDITOR` for the editor handoff    |
-| `snapshot.push` | boolean                  | no       | `false`              | a snapshot also pushes the branch (below)     |
-| `plugins`       | map `name → settings`    | no       | —                    | which plugins are enabled, and their settings |
-| `publications`  | map `name → publication` | no       | —                    | publish targets (below)                       |
+| Key               | Type                     | Required | Default              | Notes                                         |
+| ----------------- | ------------------------ | -------- | -------------------- | --------------------------------------------- |
+| `vault.id`        | string                   | yes      | —                    | permanent identity; never edited by hand      |
+| `vault.name`      | string                   | yes      | —                    | display name                                  |
+| `entries.include` | string[] (globs)         | no       | `['**/*.md']`        | at least one entry                            |
+| `entries.exclude` | string[] (globs)         | no       | `[]`                 |                                               |
+| `identity`        | union (below)            | no       | `{ strategy: ulid }` | how new note ids are minted                   |
+| `editor`          | string                   | no       | —                    | overrides `$EDITOR` for the editor handoff    |
+| `snapshot.push`   | boolean                  | no       | `false`              | a snapshot also pushes the branch (below)     |
+| `plugins`         | map `name → settings`    | no       | —                    | which plugins are enabled, and their settings |
+| `publications`    | map `name → publication` | no       | —                    | publish targets (below)                       |
+
+### Creating a vault
+
+`ofl` in a directory that is in no vault asks a few questions and makes one there, then opens it:
+
+1. **Name**, the directory's unless changed.
+2. **Directory for notes**: `notes/`, the whole directory, one of those right under it that hold
+   Markdown, or another path. It becomes the `include` glob. Each is shown with the number of
+   Markdown files in it; `1000+` means at least that many, the count being cut short in a large
+   tree or at a link to a directory. The whole directory is suggested when it is empty or holds only Markdown, `notes/`
+   otherwise, since a large tree is slow to index.
+3. **Ids**: the `identity` strategy and, for `formatted`, its format.
+4. **Plugins** to enable. None is marked to begin with.
+5. **[Starter templates](#templates--ofltemplatesnamemd)** to copy. Those that come with the chosen
+   plugins are listed as included.
+6. Whether to run `git init`. Snapshots and history need a repository; nothing is committed. Not
+   asked when the directory is in one already or git is not installed.
+7. A review, where `Enter` creates the vault.
+
+`Esc` goes back a step and keeps the answers; on the first step it leaves, as `q` does wherever it
+is not text and `Ctrl-C` does anywhere. Nothing is written until the review is confirmed. If the
+vault cannot be made, the review says why and what was begun is removed. A template or repository that
+cannot be added does not undo the vault: each is listed with its reason, and `Enter` then opens the
+vault.
+
+`ofl init` writes the same files from its flags, for scripts, and never runs `git init`. Without a
+terminal or with `--json`, `ofl` in such a directory is an error (exit 3), as any other command is.
+`--cwd` names another directory to make the vault in: `ofl` refuses one that does not exist, `ofl init`
+creates it. An `.ofl/` without a
+`config.yaml` is not a vault: it is completed, and the files in it stay.
 
 ### `identity`
 
@@ -34,7 +64,7 @@ A discriminated union on `strategy`; the `formatted` strategy carries one extra 
 ```yaml
 identity: { strategy: ulid } # the default
 # identity: { strategy: uuidv7 }
-# identity: { strategy: formatted, format: 'YYYY-MM-DD-{{seq}}' }
+# identity: { strategy: formatted, format: '{vault}-{date}-{ulid}' } # needs {ulid} or {uuidv7}
 ```
 
 ### `snapshot`
@@ -157,6 +187,56 @@ collections:
       date: { from: created, as: date }
 ```
 
+### Templates — `.ofl/templates/<name>.md`
+
+A template is a Markdown file that `ofl capture --template <name>` and the TUI's `c` make entries
+from. `{{title}}`, `{{slug}}`, `{{id}}`, `{{date}}`, `{{datetime}}`, `{{type}}`, `{{vault}}` and
+`{{entriesDir}}` are filled in, as are those given with `--var`. An optional `template:` block in its
+frontmatter says where the entry goes and is left out of it:
+
+```markdown
+---
+id: '{{id}}'
+title: '{{title}}'
+type: meeting
+dates: ['{{date}}']
+template:
+  version: 0.2.0 # the ofl version it was written for; optional
+  path: 'meetings/{{slug}}.md' # under the notes directory; a leading / starts at the vault root
+---
+
+# {{title}}
+```
+
+A vault can capture with three kinds: its own files, the templates of the plugins it enables
+(`todos/task`), and the built-in `default`. A file named like one of the others is used in its place:
+`.ofl/templates/default.md`, `.ofl/templates/todos/task.md`.
+
+**Starter templates** are ready-made ones to copy into the vault and edit from then on:
+
+| Name       | Writes to               | Frontmatter of its own               | Sections                        |
+| ---------- | ----------------------- | ------------------------------------ | ------------------------------- |
+| `meeting`  | `meetings/{{slug}}.md`  | `type: meeting`, `attendees: []`     | Agenda, Notes, Actions          |
+| `decision` | `decisions/{{slug}}.md` | `type: decision`, `status: proposed` | Context, Decision, Consequences |
+| `daily`    | `daily/{{date}}.md`     | `type: daily`                        | Plan, Log; one file per date    |
+| `idea`     | `ideas/{{slug}}.md`     | `type: idea`                         | none                            |
+
+The paths are under the notes directory, the fixed part of the first `include` glob, so the entries
+are indexed whichever directory that is. All four bind the entry to the day it is made, which puts it
+in the calendar. Copy them when the vault is created or, later, from the
+[config screen](#the-config-screen):
+
+```
+ofl init --dir notes --plugins todos,goals --templates meeting,daily
+```
+
+`--plugins` enables plugins with their default settings. An unknown name in either list exits 3 and
+creates nothing; `ofl capabilities` lists what there is. `init` asks only for the notes directory, at
+a terminal and without `--dir` or `--json`. A template that cannot be written, such as one whose file
+is already there, is reported and sets the exit code (5 for that case), but the vault and the other
+templates stay. With `--json` and `--templates`, the output has
+`templates: { written, failed: [{ name, error }] }`.
+
 ## 2. User configuration — `~/.config/ofl/config.yaml`
 
 Spans vaults; holds preferences, not facts about any one vault. Vault paths may be absolute,
@@ -195,23 +275,154 @@ tui:
     list.delete: [d, delete]
 ```
 
-## 3. Building a settings screen
+## 3. Seeing and changing the configuration
 
-Notes for a TUI configuration screen over the above:
+### The config screen
 
-- **Two scopes, two regions.** Vault settings edit the active vault's `.ofl/config.yaml`; user
-  settings edit the shared file. Under a composite scope, decide whether the screen edits one chosen
-  vault or several.
-- **Widget kinds:** text input (`vault.name`, `editor`, `output`), enum picker (`identity.strategy`,
-  `references`, destination `layout`/`theme`), glob-list add/remove (`include`/`exclude`), a toggle
-  per plugin, and a **nested keyed-collection editor** for `publications`, `scopes` and `layouts` —
-  those are the involved ones.
-- **Conditional / dependent fields:** `identity.format` appears only for `formatted`; a destination's
-  options depend on its `kind`; astro's `collection` depends on its `theme`. The form must re-render
-  sub-fields when the parent changes.
-- **Data-driven where possible:** destination options come from `OptionSpec` (discoverable via
-  `capabilities`), so the publications sub-form can be generic. Plugin _settings_ cannot be rendered
-  generically yet (opaque `unknown`); only enable/disable is generic.
-- **Read-only:** `vault.id`.
-- **Live vs proposed:** everything under `tui:` is spec-only; editing it is also implementing ADR
-  0003/0008's config side.
+`Space ,` opens it from any screen of the TUI. It shows one vault's settings and the user
+configuration:
+
+```
+Config · personal                                              .ofl/config.yaml
+Vault
+▸ name      personal
+  id        01JD…                      read-only
+  editor    —                          default
+Entries
+  include   notes/**/*.md
+  exclude   —                          default
+Identity
+  strategy  ulid                       default
+Snapshots
+  push      off                        default
+Plugins
+  todos     on
+  courses   off                        default
+Templates
+  default   built in                   no file
+  meeting   this vault                 edit in file
+  add starter templates
+Publications
+  site      html → ./dist              edit in file
+User · /home/me/.config/ofl/config.yaml
+  scopes    work (2 vaults)            edit in file
+Display name of the vault
+j/k move  Enter change  o edit file  Space menu  Esc back
+```
+
+- The right-hand column says what kind of value it is: `default` (what an absent key gives,
+  whether or not the file spells it out), `read-only`, `edit in file` for what the screen only
+  summarizes (publications, Astro themes, scopes, the vault's own templates), or `no file` for a
+  template that comes with a plugin or with ofl. No mark: the vault sets it.
+- `identity.format` appears only under the `formatted` strategy.
+- The line above the hints describes the row under the cursor; the header shows its file.
+- `j`/`k`, the arrows and `g`/`G` move. `o` opens the row's file in the editor (the shown vault's
+  `editor`, else `$VISUAL`, `$EDITOR`, `nvim`). `v` picks the vault when the scope has several. The
+  first one shown is the vault a new entry would go to.
+
+#### Changing a value
+
+`Enter` changes the setting under the cursor:
+
+- A switch (`push`, a plugin) flips at once.
+- Text opens a field. `Enter` saves it, `Esc` cancels. Emptying `editor` unsets it.
+- `strategy` opens its list of values. Choosing `formatted` asks for the format next and writes both;
+  choosing another drops the format.
+- `include` and `exclude` open their list: `a` adds a glob, `e` edits, `d` removes, `J`/`K` reorder,
+  `Enter` saves the list and `Esc` drops the changes. New entries go under the first `include` glob.
+
+Four changes ask first: removing or changing an `include` glob, since the entries it matched are no
+longer listed; another strategy in a vault that already has entries, which keep their ids;
+turning off a plugin with settings of its own, which are removed with it; and renaming a vault that a
+publication in its own file lists under `vaults`, since it is found there by name. Publications of
+other vaults are not looked at. `y` saves; `n`, `Esc` and
+`Enter` do not. Rows marked `read-only` or
+`edit in file` are not changed here.
+
+Only that value changes in the file: comments, order and formatting stay. The exception is a file where
+the value cannot be replaced in place, such as a section written as a YAML alias (`snapshot: *base`):
+it is written out again, which keeps comments and order but normalizes indentation and spacing. An edit
+that would lose a comment on something else is refused. The result has to be a
+valid configuration or nothing is written, and a value that was changed in the file since it was
+shown is reported rather than overwritten. Nothing is written over a file that does not load either, nor while
+the screen lists a problem with the configuration it last loaded; fix the file with `o`.
+
+One gap remains: the file is not locked, so a change that another program, or a second `ofl`, saves in
+the instant `ofl` is writing can still be lost.
+
+#### Adding templates
+
+The Templates section lists [what the vault can capture with](#templates--ofltemplatesnamemd) and
+where each comes from. `o` on one of the vault's own opens its file. The others have no file; the
+line above the hints names the one that would replace them. A file in a subdirectory that replaces no
+enabled plugin's template is not offered when creating an entry; `ofl capture --template <dir>/<name>`
+uses it.
+
+`Enter` on "add starter templates" opens a checklist: `Space` marks, `Enter` copies the marked ones,
+`Esc` cancels. Starters whose name the vault already has are shown as such and cannot be marked; no
+file is ever replaced. The list then shows the new templates, and the status line says which were
+added and which could not be. Why not is listed above the rows, `e` showing all of it, until the next
+attempt.
+
+This works while the screen lists a problem with the configuration too. Copying a template writes a
+file of its own and does not touch `config.yaml`, so there is nothing in it to lose.
+
+#### Reloading
+
+After a value is saved, and when the editor closes, the configuration is loaded again and the TUI
+carries on with it: plugins come and go, entries are indexed by the new globs. If the file no longer
+loads, or a plugin refuses its settings, the TUI keeps running on the last valid configuration and
+the screen lists the problems, with their keys where the problem is in one key, until the file is
+fixed with `o`. When they do not all fit above the rows, `e` shows the whole list. Changes made
+outside the TUI are not noticed until such a reload.
+
+With several vaults in the scope, one whose configuration does not load when the TUI starts is left
+out of it. The screen lists its problems too, and a row under "Vaults that did not load" whose `o`
+opens the broken file.
+
+A user configuration that does not exist yet has an empty `scopes` row. `o` there creates the
+directory and opens the editor on the missing file; leaving without saving creates nothing. A
+broken user configuration is reported on the screen and holds back nothing else, unless the TUI
+runs on a scope it names (`--scope`).
+
+### `ofl config show`
+
+```
+ofl config show          # the current vault: key, value, default / read-only / edit in file
+ofl config show --user   # the user configuration; needs no vault
+```
+
+With several vaults in the scope it lists each, and names those it could not open. `--json` prints
+`{ vaults: [{ vault, root, file, settings, nested }], unavailable }`, or `{ file, settings, nested }`
+with `--user`. Each of `settings` carries its description, type, allowed `values`, `default`,
+current `value` and `isDefault`; `nested` holds the summaries.
+
+### `ofl config set` and `unset`
+
+```
+ofl config set vault.name work
+ofl config set entries.include 'notes/**/*.md' 'log/**/*.md'   # a list takes several values
+ofl config set plugins.todos on                                # true/false or on/off
+ofl config set identity.format '{vault}-{ulid}'                # also selects the formatted strategy
+ofl config set entries.exclude ''                              # an empty list
+ofl config unset snapshot.push                                 # back to the default
+```
+
+The keys are those `config show` lists for a vault, and the write is the one the screen makes. Text is
+saved without surrounding spaces, and an empty `editor` unsets it. Setting
+`identity.strategy` to `formatted` without a format is refused: set `identity.format`. What has no
+default and is required (`vault.name`) cannot be unset.
+
+A change the screen would confirm is asked about at a terminal. Without one, or with `--json`, it is a
+usage error unless `--yes` is given. With several vaults in the scope, `--in <vault>` names the one to
+configure. `--json` prints `{ vault, root, file, key, value, isDefault, written }`; `written` is `false`
+when the file already said so. An unknown key exits 3, a value that is not allowed 6, and a file that
+changed during the write 5.
+
+### The settings catalog
+
+Both read `src/application/config/settings.ts`: a list of `SettingSpec` data (key, section, type,
+default, description, whether it is required, when it applies, what to confirm before changing it)
+in the spirit of `OptionSpec`, plus one switch per first-party plugin. A new setting is added there
+and shows up in both, editable with the widget its type calls for. A plugin's own settings are not
+described by the catalog, only whether it is enabled; nor is the proposed `tui:` block.

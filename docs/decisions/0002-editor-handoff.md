@@ -1,6 +1,12 @@
 # 0002 — Hand the terminal to the external editor through Ink's `suspendTerminal`
 
-Date: 2026-10-27 · Status: accepted
+Date: 2026-10-27 · Status: accepted; the `suspendTerminal` mechanism is superseded
+
+> **Superseded in part.** The TUI no longer calls `suspendTerminal`: it dropped the editor's first
+> keystroke and kept this process busy during the edit. `runTui` ends the Ink render, stops the watcher
+> and pauses stdin, then opens the editor and renders again from the preserved screen stack
+> ([architecture.md](../architecture.md) §6). The `ExternalEditor` port, the order in which the editor
+> command is chosen and the manual checklist still hold.
 
 ## Context
 

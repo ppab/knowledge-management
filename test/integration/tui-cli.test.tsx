@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -48,6 +48,21 @@ describe('ofl (no subcommand) and ofl edit', () => {
     expect(result.stderr).toContain('interactive terminal');
     const asJson = await ofl(['--json']);
     expect(JSON.parse(asJson.stdout)).toMatchObject({ error: { code: 'USAGE' } });
+  });
+
+  it('reports a directory without a vault, and makes none, without a terminal', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'notes-no-vault-'));
+    try {
+      const result = await ofl(['--cwd', dir]);
+      expect(result.code).toBe(3);
+      expect(result.stderr).toContain('No vault found');
+      expect(result.stderr).toContain('run `ofl init`');
+      const asJson = await ofl(['--cwd', dir, '--json']);
+      expect(JSON.parse(asJson.stdout)).toMatchObject({ error: { code: 'NOT_FOUND' } });
+      expect(await readdir(dir)).toEqual([]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it('opens the note file in $EDITOR and the next read sees the edit', async () => {
@@ -106,7 +121,10 @@ describe('reference add --label and the TUI selection path agree', () => {
         deps,
         scope,
         registry,
+        plugins: firstPartyPlugins,
+        configError: null,
         requestEdit: () => undefined,
+        requestReload: () => undefined,
         cwd: b,
         theme: createTheme({}),
       };

@@ -25,8 +25,15 @@ export interface CliContext {
   readonly errOut: (text: string) => void;
 }
 
-/** Launches the TUI on a loaded scope; wired by the composition root (`main.ts`). */
-export type TuiLauncher = (scope: Scope, cwd: string) => Promise<Result<void, AppError>>;
+/** The TUI on a loaded scope or, where there is no vault, on making one in the directory `setupIn`. */
+export type TuiLaunch = ({ readonly scope: Scope } | { readonly setupIn: string }) & {
+  readonly cwd: string;
+  /** Loads the scope from the same options and directory: again, or once the vault is made. */
+  readonly loadScope: () => Promise<Result<Scope, AppError>>;
+};
+
+/** Launches the TUI; wired by the composition root (`main.ts`). */
+export type TuiLauncher = (launch: TuiLaunch) => Promise<Result<void, AppError>>;
 
 export interface CliIo {
   readonly deps: AppDeps;
@@ -36,8 +43,11 @@ export interface CliIo {
   readonly errOut: (text: string) => void;
   /** Absent where there is no terminal to draw on (tests, pipes). */
   readonly tui?: TuiLauncher;
-  /** Asks the person at the terminal one question; absent when not interactive or `--json`. */
-  readonly ask?: (question: string) => Promise<string>;
+  /**
+   * Asks the person at the terminal one question; `null` when they leave it with Ctrl-C or Ctrl-D.
+   * Absent when not interactive.
+   */
+  readonly ask?: (question: string) => Promise<string | null>;
 }
 
 export const contextFor = (io: CliIo, command: Command): CliContext => {
@@ -60,6 +70,12 @@ export const currentScope = (ctx: CliContext): Promise<Result<Scope, AppError>> 
     ...(ctx.scopeName !== undefined && { scope: ctx.scopeName }),
     vaults: ctx.vaultRoots,
   });
+
+/** Whether the scope is the nearest vault (no `--vault`, no `--scope`) and there is none. */
+export const hasNoVault = async (ctx: CliContext): Promise<boolean> =>
+  ctx.scopeName === undefined &&
+  ctx.vaultRoots.length === 0 &&
+  (await ctx.deps.vaults.findNearest(ctx.cwd)) === null;
 
 /** The plugins the scope's vaults enable; a conflicting configuration fails here (exit 6). */
 export const registryFor = (scope: Scope): Result<PluginRegistry, AppError> =>

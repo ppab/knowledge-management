@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { validation } from '../../domain/errors.js';
 import { unwrap } from '../../domain/result.js';
 import { fixture } from '../../../test/fakes/index.js';
 import { diagnose } from '../doctor/diagnose.js';
@@ -186,5 +187,21 @@ describe('loadScope', () => {
     expect(unwrap(await listScopes(f.deps)).scopes).toEqual([
       { name: 'all', vaults: ['/vault', '/work', '/gone'] },
     ]);
+  });
+
+  it('keeps a member whose configuration is invalid as unavailable, with the error', async () => {
+    const f = fixture();
+    f.addVault('/work', 'work');
+    const error = validation('Invalid vault configuration', { file: '/work/.ofl/config.yaml' });
+    f.configFailures.vaults.set('/work', error);
+    const scope = unwrap(
+      await loadScope(f.deps, { cwd: '/x', vaults: ['/vault', '/work', '/no'] }),
+    );
+    expect(scope.members.slice(1)).toEqual([
+      { available: false, root: '/work', reason: error.message, error },
+      { available: false, root: '/no', reason: 'no .ofl/config.yaml' },
+    ]);
+    // Alone, the nearest vault is the whole scope: its error is the result.
+    expect(await loadScope(f.deps, { cwd: '/work' })).toEqual({ ok: false, error });
   });
 });

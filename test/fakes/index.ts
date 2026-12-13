@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import type {
   AppDeps,
+  DirectorySurvey,
   EntryStore,
   OutputStore,
   ReleaseProvider,
@@ -9,15 +11,28 @@ import type {
   UserConfig,
   VaultRepository,
 } from '../../src/application/ports.js';
+import { builtinStarterSource } from '../../src/application/templates/starters.js';
 import type { VaultHandle } from '../../src/application/vault/vault.js';
-import { appError, conflict, notFound, unavailable } from '../../src/domain/errors.js';
+import {
+  appError,
+  conflict,
+  notFound,
+  unavailable,
+  type AppError,
+} from '../../src/domain/errors.js';
 import { err, ok } from '../../src/domain/result.js';
 import type { Revision } from '../../src/domain/revision/revision.js';
 import type { Scope, ScopeMember } from '../../src/domain/scope/scope.js';
 import { asVaultId, defaultVaultConfig, type VaultConfig } from '../../src/domain/vault/vault.js';
+import {
+  parseVaultConfig,
+  toVaultConfigFile,
+} from '../../src/infrastructure/config/vault-config.js';
+import { toYamlEdit } from '../../src/infrastructure/filesystem/vault-repository.js';
 import { createMarkdownParser } from '../../src/infrastructure/markdown/parser.js';
 import { openSqlite } from '../../src/infrastructure/sqlite/driver.js';
 import { createSqliteEntryIndex } from '../../src/infrastructure/sqlite/entry-index.js';
+import { applyYamlEdit } from '../../src/infrastructure/yaml/edit-yaml.js';
 import { createFrontmatterCodec } from '../../src/infrastructure/yaml/frontmatter-codec.js';
 import { BUILTIN_DEFAULT_TEMPLATE } from '../../src/infrastructure/templates/template-repository.js';
 
@@ -136,7 +151,28 @@ export const createFakeOutputStore = (): FakeOutputs => {
   };
 };
 
-export const createFakeVaultRepository = (vaults: Map<string, VaultConfig>): VaultRepository => ({
+/** Configuration loads to fail, as a file edited into something invalid would. */
+export interface FakeConfigFailures {
+  /** By vault root. */
+  readonly vaults: Map<string, AppError>;
+  user?: AppError | undefined;
+}
+
+/** What a directory nobody described looks like. */
+const EMPTY_DIRECTORY: DirectorySurvey = {
+  markdown: 0,
+  others: false,
+  partial: false,
+  directories: [],
+};
+
+export const createFakeVaultRepository = (
+  vaults: Map<string, VaultConfig>,
+  failures: ReadonlyMap<string, AppError> = new Map(),
+  surveys: ReadonlyMap<string, DirectorySurvey> = new Map(),
+  onCreate: (root: string) => void = () => undefined,
+): VaultRepository => ({
+  survey: (dir) => Promise.resolve(ok(surveys.get(dir) ?? EMPTY_DIRECTORY)),
   findNearest: (cwd) => {
     const root = [...vaults.keys()]
       .filter((r) => cwd === r || cwd.startsWith(r + '/'))
@@ -145,27 +181,66 @@ export const createFakeVaultRepository = (vaults: Map<string, VaultConfig>): Vau
   },
   exists: (root) => Promise.resolve(vaults.has(root)),
   load: (root) => {
+    const failure = failures.get(root);
+    if (failure) return Promise.resolve(err(failure));
     const config = vaults.get(root);
     return Promise.resolve(config ? ok(config) : err(unavailable(`no vault at ${root}`)));
   },
   create: (root, config) => {
     vaults.set(root, config);
+    onCreate(root);
     return Promise.resolve(ok(undefined));
+  },
+  update: (root, changes) => {
+    const current = vaults.get(root);
+    if (!current) return Promise.resolve(err(unavailable(`no vault at ${root}`)));
+    const before = toVaultConfigFile(current) as Record<string, unknown>;
+    const after = changes.map(toYamlEdit).reduce<Record<string, unknown>>(applyYamlEdit, before);
+    const parsed = parseVaultConfig(after);
+    if (!parsed.ok) return Promise.resolve(parsed);
+    const written = !isDeepStrictEqual(before, after);
+    const { astroThemes } = current;
+    if (written) vaults.set(root, { ...parsed.value, ...(astroThemes && { astroThemes }) });
+    return Promise.resolve(ok({ config: parsed.value, written }));
   },
 });
 
+const templateNames = (
+  root: string,
+  templates: ReadonlyMap<string, string>,
+  written: ReadonlyMap<string, string>,
+): string[] => [
+  ...templates.keys(),
+  ...[...written.keys()]
+    .filter((key) => key.startsWith(`${root}/`))
+    .map((key) => key.slice(root.length + 1)),
+];
+
+/** `templates` are files every vault has; `written` those one vault was given, by `root/name`. */
 export const createFakeTemplateRepository = (
   templates: Map<string, string>,
   snippets: Map<string, string>,
+  written: Map<string, string> = new Map(),
 ): TemplateRepository => ({
-  getTemplate: (_root, name) => {
+  getTemplate: (root, name) => {
     const source =
-      templates.get(name) ?? (name === 'default' ? BUILTIN_DEFAULT_TEMPLATE : undefined);
+      written.get(`${root}/${name}`) ??
+      templates.get(name) ??
+      (name === 'default' ? BUILTIN_DEFAULT_TEMPLATE : undefined);
     return Promise.resolve(
       source === undefined ? err(notFound(`No template "${name}"`)) : ok({ name, source }),
     );
   },
-  listTemplates: () => Promise.resolve([...new Set([...templates.keys(), 'default'])].sort()),
+  listTemplates: (root) =>
+    Promise.resolve([...new Set([...templateNames(root, templates, written), 'default'])].sort()),
+  templateFiles: (root) => Promise.resolve(ok(templateNames(root, templates, written).sort())),
+  writeTemplate: (root, name, source) => {
+    if (templateNames(root, templates, written).includes(name)) {
+      return Promise.resolve(err(conflict(`.ofl/templates/${name}.md already exists`, { name })));
+    }
+    written.set(`${root}/${name}`, source);
+    return Promise.resolve(ok(undefined));
+  },
   getSnippet: (_root, name) => {
     const source = snippets.get(name);
     return Promise.resolve(
@@ -217,6 +292,12 @@ export const createFakeRevisions = (roots: Map<string, FakeFs>): FakeRevisions =
   return {
     recorded,
     pushes,
+    isRepository: (dir) =>
+      Promise.resolve(ok([...repos.keys()].some((r) => dir === r || dir.startsWith(`${r}/`)))),
+    init: (dir) => {
+      repos.set(dir, new Map());
+      return Promise.resolve(ok(undefined));
+    },
     rejectNextPush: (output) => {
       pushRejection = output;
     },
@@ -372,10 +453,19 @@ export interface Fixture {
   vault: VaultHandle;
   /** The single-vault scope of the default vault. */
   scope: Scope;
+  /** Template files every vault has, by name. */
   templates: Map<string, string>;
+  /** Template files written to one vault, by `<root>/<name>`. */
+  writtenTemplates: Map<string, string>;
   snippets: Map<string, string>;
   vaults: Map<string, VaultConfig>;
+  /** What `survey` finds in a directory; one that is not here is empty. */
+  surveys: Map<string, DirectorySurvey>;
   userConfig: { scopes: Record<string, { vaults: string[] }> };
+  /** Set an entry to make that configuration fail to load; delete it to repair the file. */
+  configFailures: FakeConfigFailures;
+  /** How many times the user config directory was asked for. */
+  userDirRequests: () => number;
   ids: string[];
   /** Registers another vault (own files, own index) and returns its handle. */
   addVault(
@@ -390,15 +480,26 @@ export interface Fixture {
 export const fixture = (overrides: Partial<VaultConfig> = {}): Fixture => {
   const roots = new Map<string, FakeFs>();
   const vaults = new Map<string, VaultConfig>();
+  const surveys = new Map<string, DirectorySurvey>();
   const databases = new Map<string, ReturnType<typeof openSqlite>>();
   const templates = new Map<string, string>();
+  const writtenTemplates = new Map<string, string>();
   const snippets = new Map<string, string>();
   const userConfig: UserConfig & { scopes: Record<string, { vaults: string[] }> } = { scopes: {} };
+  const configFailures: FakeConfigFailures = { vaults: new Map() };
+  let userDirs = 0;
   const revisions = createFakeRevisions(roots);
   const releases = createFakeReleases();
   const outputs = createFakeOutputStore();
   const ids = ['ID1', 'ID2', 'ID3', 'ID4'];
   let n = 0;
+
+  const addStorage = (root: string, fs: FakeFs) => {
+    roots.set(root, fs);
+    // One in-memory database per vault, shared by every open(): the index persists across
+    // use cases exactly as the on-disk one does, so incremental refresh is exercised for real.
+    databases.set(root, openSqlite(':memory:'));
+  };
 
   const addVault = (root: string, name: string, vaultOverrides: Partial<VaultConfig> = {}) => {
     const fs: FakeFs = { files: new Map(), writes: [] };
@@ -406,11 +507,8 @@ export const fixture = (overrides: Partial<VaultConfig> = {}): Fixture => {
       ...defaultVaultConfig(asVaultId(name.toUpperCase()), name),
       ...vaultOverrides,
     };
-    roots.set(root, fs);
     vaults.set(root, config);
-    // One in-memory database per vault, shared by every open(): the index persists across
-    // use cases exactly as the on-disk one does, so incremental refresh is exercised for real.
-    databases.set(root, openSqlite(':memory:'));
+    addStorage(root, fs);
     return { fs, vault: { root, config } };
   };
 
@@ -426,11 +524,14 @@ export const fixture = (overrides: Partial<VaultConfig> = {}): Fixture => {
   const deps: AppDeps = {
     clock: { now: () => new Date(2026, 9, 27, 12, 0, 0) },
     unique: { ulid: () => ids[n++] ?? `ID${String(n)}`, uuidv7: () => `uuid-${String(++n)}` },
-    vaults: createFakeVaultRepository(vaults),
+    vaults: createFakeVaultRepository(vaults, configFailures.vaults, surveys, (root) => {
+      addStorage(root, { files: new Map(), writes: [] });
+    }),
     entries: createFakeEntryStore(roots),
     markdown: createMarkdownParser(),
     frontmatter: createFrontmatterCodec(),
-    templates: createFakeTemplateRepository(templates, snippets),
+    templates: createFakeTemplateRepository(templates, snippets, writtenTemplates),
+    starters: builtinStarterSource,
     revisions,
     releases,
     indexes: {
@@ -445,7 +546,11 @@ export const fixture = (overrides: Partial<VaultConfig> = {}): Fixture => {
     },
     userConfig: {
       path: () => '/home/user/.config/ofl/config.yaml',
-      load: () => Promise.resolve(ok(userConfig)),
+      load: () => Promise.resolve(configFailures.user ? err(configFailures.user) : ok(userConfig)),
+      ensureDir: () => {
+        userDirs += 1;
+        return Promise.resolve(ok(undefined));
+      },
     },
     outputs,
   };
@@ -463,9 +568,13 @@ export const fixture = (overrides: Partial<VaultConfig> = {}): Fixture => {
     vault,
     scope: scopeOf('/vault'),
     templates,
+    writtenTemplates,
     snippets,
     vaults,
+    surveys,
     userConfig,
+    configFailures,
+    userDirRequests: () => userDirs,
     ids,
     addVault,
     scopeOf,

@@ -1,10 +1,18 @@
 import { err, ok, type Result } from '../result.js';
 import { validation, type AppError } from '../errors.js';
-import { VAULT_DIR } from './vault.js';
+import { TEMPLATES_DIR, VAULT_CONFIG_FILE, VAULT_DIR } from './vault.js';
 
 /** The file behind a vault-relative path, for tools that need a real path (the editor). */
 export const absoluteEntryPath = (root: string, path: string): string =>
   `${root.replace(/[\\/]+$/, '')}/${path}`;
+
+/** The vault's configuration file. */
+export const vaultConfigPath = (root: string): string =>
+  absoluteEntryPath(root, `${VAULT_DIR}/${VAULT_CONFIG_FILE}`);
+
+/** The file a template of the vault is, or would be, by the name `capture --template` takes. */
+export const templatePath = (root: string, name: string): string =>
+  absoluteEntryPath(root, `${VAULT_DIR}/${TEMPLATES_DIR}/${name}.md`);
 
 /**
  * Where a template's `template.path` lands: inside the notes directory (the first `include`

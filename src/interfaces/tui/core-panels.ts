@@ -112,9 +112,9 @@ export const corePanels = ({ deps, scope, registry }: CorePanelDeps): PanelSpec[
 /** Keys the screens bind themselves, which no panel may claim (docs/architecture.md §6). */
 /** Chords the screens bind themselves under the leader; a plugin may not claim them. */
 export const RESERVED_CHORDS: Readonly<Record<Placement, readonly string[]>> = {
-  home: ['b', 'q'],
-  entry: ['b', 'd', 'q'],
-  list: [],
+  home: ['b', 'q', ','],
+  entry: ['b', 'd', 'q', ','],
+  list: [','],
 };
 
 /** A plugin panel bound to a reserved chord is a startup error naming both sides. */

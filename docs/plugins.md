@@ -290,7 +290,7 @@ Rules the TUI enforces for every panel, core or plugin:
   columns by id (`todos.open` in a `layouts:` entry); nothing in a plugin changes for that.
 - Panels are loaded lazily when shown and reloaded on the watcher tick that touches a note they
   displayed.
-- The chords the screens bind themselves (`b` back, `q` quit) are reserved; a plugin panel
+- The chords the screens bind themselves (`b` back, `,` config, `q` quit) are reserved; a plugin panel
   claiming one is a startup error too. Screen keys outside the leader (`j`, `k`, `/`, `t`,
   `c`, `q`, `o`, `s`, `H`, the note cursor's vim motions, `i`/`a`/`I`, `v`, …) never collide
   with a chord.

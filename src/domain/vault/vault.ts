@@ -9,6 +9,10 @@ export const asVaultId = (raw: string): VaultId => raw as VaultId;
 
 /** The `.ofl` directory identifies a vault; everything the vault needs lives under it. */
 export const VAULT_DIR = '.ofl';
+/** The vault's configuration, inside `VAULT_DIR`. */
+export const VAULT_CONFIG_FILE = 'config.yaml';
+/** The vault's own templates, inside `VAULT_DIR`: one `<name>.md` each. */
+export const TEMPLATES_DIR = 'templates';
 
 export interface VaultConfig {
   readonly id: VaultId;
@@ -40,7 +44,7 @@ export const defaultVaultConfig = (id: VaultId, name: string): VaultConfig => ({
   id,
   name,
   include: ['**/*.md'],
-  exclude: ['node_modules/**', '.git/**'],
+  exclude: ['**/node_modules/**', '.git/**'],
   identity: { strategy: 'ulid' },
 });
 

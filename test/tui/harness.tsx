@@ -1,14 +1,20 @@
 import { EventEmitter } from 'node:events';
 import { render } from 'ink';
 import type { ReactElement } from 'react';
-import { buildTuiRegistry } from '../../src/interfaces/tui/tui.js';
+import {
+  buildTuiRegistry,
+  reloadEnvironment,
+  type TuiEnvironment,
+} from '../../src/interfaces/tui/tui.js';
 import { createTheme } from '../../src/interfaces/tui/theme.js';
 import { App } from '../../src/interfaces/tui/App.js';
 import type { ChangeFeed, StatusMessage, TuiServices } from '../../src/interfaces/tui/context.js';
 import type { Screen } from '../../src/interfaces/tui/model.js';
 import type { EntryPlugin } from '../../src/application/plugin/plugin.js';
 import type { ExternalEditor } from '../../src/application/ports.js';
-import { ok } from '../../src/domain/result.js';
+import { loadScope } from '../../src/application/vault/vault.js';
+import type { AppError } from '../../src/domain/errors.js';
+import { ok, type Result } from '../../src/domain/result.js';
 import { fixture, type Fixture } from '../fakes/index.js';
 
 /*
@@ -17,7 +23,7 @@ import { fixture, type Fixture } from '../fakes/index.js';
  * editor handoff restores the terminal).
  */
 
-class FakeStdout extends EventEmitter {
+export class FakeStdout extends EventEmitter {
   readonly frames: string[] = [];
   isTTY = false;
   constructor(
@@ -36,7 +42,7 @@ class FakeStdout extends EventEmitter {
   lastFrame = (): string => this.frames[this.frames.length - 1] ?? '';
 }
 
-class FakeStdin extends EventEmitter {
+export class FakeStdin extends EventEmitter {
   isTTY = true;
   readonly rawMode: boolean[] = [];
   private data: string | null = null;
@@ -84,6 +90,15 @@ export const KEYS = {
 };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Lets React run the effects of the frame just painted. `useInput` subscribes in one, so on a busy
+ * machine a key sent as soon as its frame shows would find no listener. React schedules them with
+ * `setImmediate`, possibly over several turns.
+ */
+export const settle = async (): Promise<void> => {
+  for (let turn = 0; turn < 5; turn += 1) await new Promise((r) => setImmediate(r));
+};
 
 export interface Terminal {
   readonly stdin: FakeStdin;
@@ -151,7 +166,10 @@ const makeTerminal = (
       const test = typeof what === 'string' ? (f: string) => f.includes(what) : what;
       const deadline = Date.now() + timeoutMs;
       while (Date.now() < deadline) {
-        if (test(frame())) return frame();
+        if (test(frame())) {
+          await settle();
+          return frame();
+        }
         await sleep(10);
       }
       throw new Error(
@@ -221,6 +239,8 @@ export const harness = (
     plugins?: readonly EntryPlugin[];
     editor?: FakeEditor;
     scope?: (f: Fixture) => Fixture['scope'];
+    /** How a reload finds the scope; by default `scope` again, else the nearest vault. */
+    loadScope?: (f: Fixture) => Promise<Result<Fixture['scope'], AppError>>;
   } = {},
 ): Harness => {
   const f = fixture(
@@ -239,10 +259,25 @@ export const harness = (
   const editControl: { request: (file: string, command?: string) => void } = {
     request: () => undefined,
   };
+  const reloadControl: { request: (status?: StatusMessage) => void } = {
+    request: () => undefined,
+  };
+  const { scope: scopeOption } = options;
+  const loadAgain =
+    options.loadScope ??
+    (scopeOption
+      ? () => Promise.resolve(ok(scopeOption(f)))
+      : () => loadScope(f.deps, { cwd: '/vault' }));
+  const plugins = options.plugins ?? [];
   const services: TuiServices = {
     deps: f.deps,
     scope,
     registry: registry.value,
+    plugins,
+    configError: null,
+    requestReload: (status) => {
+      reloadControl.request(status);
+    },
     requestEdit: (file, command) => {
       editControl.request(file, command);
     },
@@ -256,17 +291,28 @@ export const harness = (
     changes,
     editor,
     start: (initial, terminal = {}) => {
-      // Mirror `runTui`: the TUI unmounts for the editor handoff and re-renders on return, so the
-      // session tracks the screen stack and remounts on the same streams instead of suspending.
+      // Mirror `runTui`: the TUI unmounts for the editor handoff and renders again after it, and a
+      // reload replaces the app within the render, so the session tracks the screen stack. An edit
+      // started on the config screen reloads too.
       const stdout = new FakeStdout(terminal.columns ?? 80, terminal.rows ?? 20);
       const stdin = new FakeStdin();
       const interactive = terminal.interactive ?? false;
       if (interactive) stdout.isTTY = true;
       let stack = initial;
       let status: StatusMessage | null = null;
+      let environment: TuiEnvironment = { scope, registry: registry.value, configError: null };
+      const reload = async () => {
+        environment = await reloadEnvironment(environment, {
+          deps: f.deps,
+          plugins,
+          loadScope: () => loadAgain(f),
+        });
+      };
+      let generation = 0;
       const element = () => (
         <App
-          services={services}
+          key={(generation += 1)}
+          services={{ ...services, ...environment }}
           changes={changes}
           {...(stack && { initial: stack })}
           initialStatus={status}
@@ -288,7 +334,15 @@ export const harness = (
                 text: `${result.error.code.toLowerCase()}: ${result.error.message}`,
                 level: 'error',
               };
+          if (stack?.at(-1)?.kind === 'config') await reload();
           box.instance = mountInk(element(), stdout, stdin, interactive);
+        })();
+      };
+      reloadControl.request = (requested) => {
+        void (async () => {
+          status = requested ?? null;
+          await reload();
+          box.instance.rerender(element());
         })();
       };
       return makeTerminal(stdout, stdin, interactive, box);
