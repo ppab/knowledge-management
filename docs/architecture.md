@@ -397,7 +397,8 @@ vault either). `ofl edit <id>`
 runs the same editor adapter from the CLI.
 
 External editor from the TUI: `runTui` is a loop around Ink's render. `requestEdit` ends the
-current render, the watcher stops and stdin is released, the editor runs with `stdio: inherit`
+current render, the watcher stops and stdin is released (`releaseStdin`: nothing may read the terminal
+beside the editor), the editor runs with `stdio: inherit`
 ([decision 0002](./decisions/0002-editor-handoff.md)), and the next pass renders again from the
 preserved screen stack.
 

@@ -213,6 +213,20 @@ const start = async (
     : environment;
 };
 
+/**
+ * Stops this process reading the terminal, so that every key reaches the editor; the next render
+ * reclaims it. Ink's teardown drops raw mode but leaves the read running. `pause()` ends it, though
+ * only from the tick after Ink's listener went: until then the stream still counts as paused, so the
+ * call does nothing, and Bun, which lets go of the terminal on the `pause` event, goes on taking keys
+ * from the editor. The second turn lets that release happen before the editor starts.
+ */
+const releaseStdin = async (stdin: NodeJS.ReadStream): Promise<void> => {
+  const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+  await turn();
+  stdin.pause();
+  await turn();
+};
+
 export const runTui = async (options: RunTuiOptions): Promise<Result<void, AppError>> => {
   const { deps, plugins } = options;
   const theme = createTheme(options.env);
@@ -306,10 +320,7 @@ export const runTui = async (options: RunTuiOptions): Promise<Result<void, AppEr
     await watching.stop();
     if (taken === null) break; // the user quit
 
-    // Ink's teardown drops raw mode but does not stop libuv reading the tty, so the editor would
-    // lose its first keystroke to this process. Pausing it ourselves hands input over cleanly;
-    // the next render reclaims it. (Verified against a plain-spawn baseline.)
-    options.stdin.pause();
+    await releaseStdin(options.stdin);
     const result = await options.editor.open(
       taken.file,
       taken.command === undefined ? {} : { command: taken.command },
