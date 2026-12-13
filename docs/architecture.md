@@ -1,4 +1,4 @@
-# Architecture — Local-First Knowledge Management Framework
+# Architecture — OpenFormLink
 
 Status: approved design for v0.1 (2026-10-27). Companion: [plan.md](./plan.md).
 
