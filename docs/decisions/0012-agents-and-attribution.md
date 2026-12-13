@@ -46,6 +46,34 @@ and cause merge conflicts.
 
 Attribution is not a setting: it is always recorded for whoever is identified.
 
+### Each vault decides which saved entries need a person's review
+
+For the MVP, the vault that owns the entry ([0014](./0014-nested-vaults.md)) sets the review
+policy. A nested vault has its own policy and pending list. The same boundary applies to vault
+limits on agent access ([0013](./0013-agent-access-to-vaults.md)). Publishing rules can follow later.
+
+Permissions apply first. A denied write changes nothing. A write held by `review` under 0013
+still waits for acceptance before it reaches the entry. The policy below covers agent writes
+that can be saved immediately. It never grants permission to write or publish.
+
+| Vault policy | When a saved entry needs review |
+| --- | --- |
+| Always | On creation and after every agent edit, even if a person created or already reviewed the entry. |
+| On creation | When an agent creates the entry. Later edits do not reopen a completed review. |
+| Never | Agent writes are approved automatically. |
+
+Keep review state in the entry's frontmatter, separate from authors and contributors. An edit
+to a pending entry keeps it pending. A person marks the version they read as reviewed. If it
+has changed, return `CONFLICT` and keep the newer version pending. Reviewing an entry preserves
+the original attribution. Automatic approval does not imply that a person read the entry.
+
+Generate `pending-reviews.md` automatically from that vault's frontmatter. Link to each pending
+entry once and remove its link when reviewed. Exclude the index itself. Rebuilding the index
+must recover the same list without relying on its previous contents.
+
+The MVP needs only this index. General query-based indexes, expanded IAM and changes to
+atomicity are deferred. The initial policy for an unconfigured vault remains open.
+
 ### A person's name is a user setting
 
 `user.name` in `~/.config/ofl/config.yaml`, once per person and for all vaults. It does not go in the
@@ -68,7 +96,7 @@ After the two steps of [0011](./0011-concurrent-instances.md) and the first of
 [0014](./0014-nested-vaults.md):
 
 1. Attribution and `user.name`.
-2. Writing from the CLI, with the permissions of [0013](./0013-agent-access-to-vaults.md) as `allow`
+2. Per-vault review of saved entries and the pending index. Writing from the CLI, with the permissions of [0013](./0013-agent-access-to-vaults.md) as `allow`
    and `deny`.
 3. Templates that guide ([0015](./0015-templates-that-guide.md)) and a skill file that teaches an agent
    to read, write and handle `CONFLICT`.
