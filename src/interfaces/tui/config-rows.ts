@@ -22,7 +22,10 @@ export interface ConfigRow {
   readonly section: string;
   readonly label: string;
   readonly value: string;
-  /** `default`, `read-only`, `edit in file`, `no file`, or empty for what the vault sets itself. */
+  /**
+   * `default`, `inherited`, `read-only`, `edit in file`, `no file`, or empty for what the vault
+   * sets itself.
+   */
   readonly marker: string;
   readonly description: string;
   /** Absolute path of the file `o` opens; absent when there is none behind the row. */
@@ -52,8 +55,18 @@ const settingRow = (setting: SettingReading, file: string): ConfigRow => ({
   section: setting.spec.section,
   label: labelOf(setting.spec.key),
   value: settingText(setting.value),
-  marker: setting.spec.readOnly === true ? 'read-only' : setting.isDefault ? 'default' : '',
-  description: setting.spec.description,
+  marker:
+    setting.spec.readOnly === true
+      ? 'read-only'
+      : setting.inherited !== undefined
+        ? 'inherited'
+        : setting.isDefault
+          ? 'default'
+          : '',
+  description:
+    setting.inherited === undefined
+      ? setting.spec.description
+      : `${setting.spec.description} · from the vault at ${setting.inherited}`,
   file,
   setting,
 });
@@ -73,8 +86,17 @@ const TEMPLATES = 'Templates';
 export const TEMPLATE_PREFIX = 'templates.';
 export const STARTERS_ROW = 'starters.add';
 
-const templateRow = ({ name, origin, plugin, file }: TemplateListing): ConfigRow => {
+const templateRow = ({ name, origin, plugin, file, from }: TemplateListing): ConfigRow => {
   const row = { key: `${TEMPLATE_PREFIX}${name}`, section: TEMPLATES, label: name };
+  if (origin === 'inherited') {
+    return {
+      ...row,
+      value: 'outer vault',
+      marker: 'inherited',
+      description: `A file of the vault at ${from ?? ''}; a file ${VAULT_DIR}/${TEMPLATES_DIR}/${name}.md here replaces it`,
+      ...(file !== undefined && { file }),
+    };
+  }
   if (origin === 'vault') {
     const replaced =
       plugin !== undefined

@@ -241,6 +241,7 @@ export const createFakeTemplateRepository = (
   },
   listTemplates: (root) =>
     Promise.resolve([...new Set([...templateNames(root, templates, written), 'default'])].sort()),
+  inheritedTemplates: () => Promise.resolve([]),
   templateFiles: (root) => Promise.resolve(ok(templateNames(root, templates, written).sort())),
   writeTemplate: (root, name, source) => {
     if (templateNames(root, templates, written).includes(name)) {

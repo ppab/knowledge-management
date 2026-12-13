@@ -1,4 +1,13 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -82,5 +91,69 @@ describe('templateFiles', () => {
     await symlink(join(shared, 'task.md'), join(dir, 'adr.md'));
     expect(unwrap(await templates.templateFiles(root))).toEqual(['adr', 'todos/task']);
     expect(unwrap(await templates.getTemplate(root, 'todos/task')).source).toBe('mine');
+  });
+});
+
+describe('an inner vault', () => {
+  const put = async (vault: string, kind: string, name: string, text: string) => {
+    await mkdir(join(vault, '.ofl', kind, name, '..'), { recursive: true });
+    await writeFile(join(vault, '.ofl', kind, `${name}.md`), text);
+  };
+  const vault = async (path: string, yaml = '') => {
+    await mkdir(join(path, '.ofl'), { recursive: true });
+    await writeFile(join(path, '.ofl', 'config.yaml'), `vault: { id: V, name: v }\n${yaml}`);
+  };
+  let inner: string;
+  let deep: string;
+  beforeEach(async () => {
+    inner = join(root, 'projects', 'x');
+    deep = join(inner, 'deep');
+    await vault(root);
+    await vault(inner);
+    await vault(deep);
+    await put(root, 'templates', 'idea', 'outer idea');
+    await put(root, 'templates', 'meeting', 'outer meeting');
+    await put(root, 'templates', 'todos/task', 'outer task');
+    await put(root, 'snippets', 'sign', 'outer sign');
+    await put(inner, 'templates', 'idea', 'inner idea');
+  });
+
+  it('uses its own template, else that of the nearest vault above', async () => {
+    const source = async (at: string, name: string) =>
+      unwrap(await templates.getTemplate(at, name)).source;
+    expect(await source(inner, 'idea')).toBe('inner idea');
+    expect(await source(inner, 'meeting')).toBe('outer meeting');
+    expect(await source(deep, 'idea')).toBe('inner idea');
+    expect(await source(deep, 'todos/task')).toBe('outer task');
+    expect(unwrap(await templates.getSnippet(deep, 'sign')).source).toBe('outer sign');
+    expect(await templates.getTemplate(deep, 'none')).toMatchObject({
+      ok: false,
+      error: { code: 'NOT_FOUND' },
+    });
+    expect(await templates.listTemplates(deep)).toEqual(['default', 'idea', 'meeting']);
+  });
+
+  it('says where each inherited template is, and keeps its own files apart', async () => {
+    const real = await realpath(root);
+    expect(await templates.inheritedTemplates(deep)).toEqual([
+      { name: 'idea', root: join(real, 'projects', 'x') },
+      { name: 'meeting', root: real },
+      { name: 'todos/task', root: real },
+    ]);
+    expect(unwrap(await templates.templateFiles(deep))).toEqual([]);
+    expect(await templates.inheritedTemplates(root)).toEqual([]);
+  });
+
+  it('takes none with inherit: false, and none past a vault that says so', async () => {
+    await vault(inner, 'inherit: false\n');
+    expect(await templates.listTemplates(inner)).toEqual(['default', 'idea']);
+    expect((await templates.getTemplate(inner, 'meeting')).ok).toBe(false);
+    expect(await templates.listTemplates(deep)).toEqual(['default', 'idea']);
+    expect((await templates.getSnippet(deep, 'sign')).ok).toBe(false);
+  });
+
+  it('takes none from a vault that excludes where it is', async () => {
+    await vault(root, "entries: { exclude: ['projects/**'] }\n");
+    expect(await templates.listTemplates(inner)).toEqual(['default', 'idea']);
   });
 });

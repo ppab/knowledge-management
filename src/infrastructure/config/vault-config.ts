@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { validation, type AppError } from '../../domain/errors.js';
 import { validateIdentityConfig } from '../../domain/identity/identity.js';
 import { err, ok, type Result } from '../../domain/result.js';
-import { asVaultId, type VaultConfig } from '../../domain/vault/vault.js';
+import { asVaultId, INHERITED_SECTIONS, type VaultConfig } from '../../domain/vault/vault.js';
 import {
   DEFAULT_ROUTE,
   REFERENCE_POLICIES,
@@ -58,6 +58,7 @@ const schema = z.object({
   // `todos:` with nothing after it parses as null; it means "enabled, default settings".
   plugins: z.record(z.string().min(1), z.unknown()).optional(),
   publications: z.record(z.string().min(1), publicationSchema).optional(),
+  inherit: z.boolean().optional(),
 });
 
 export type VaultConfigFile = z.input<typeof schema>;
@@ -96,7 +97,10 @@ export const parseVaultConfig = (data: unknown): Result<VaultConfig, AppError> =
       }),
     );
   }
-  const { vault, entries, editor, snapshot, plugins, publications } = parsed.data;
+  const { vault, entries, editor, snapshot, publications, inherit } = parsed.data;
+  // `false` turns off a plugin of the outer vault; in a vault that has none above, it is just off.
+  const enabled = Object.entries(parsed.data.plugins ?? {}).filter(([, s]) => s !== false);
+  const plugins = parsed.data.plugins === undefined ? undefined : Object.fromEntries(enabled);
   return ok({
     id: asVaultId(vault.id),
     name: vault.name,
@@ -105,6 +109,7 @@ export const parseVaultConfig = (data: unknown): Result<VaultConfig, AppError> =
     identity: parsed.data.identity,
     ...(editor !== undefined && { editor }),
     ...(snapshot !== undefined && { snapshot }),
+    ...(inherit === false && { inherit }),
     ...(plugins !== undefined && {
       plugins: Object.fromEntries(
         Object.entries(plugins).map(([name, settings]) => [name, settings ?? {}]),
@@ -130,6 +135,39 @@ export const parseVaultConfig = (data: unknown): Result<VaultConfig, AppError> =
   });
 };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * The file of an inner vault with what it takes from the outer one (decision 0014), both as parsed
+ * YAML, `outer` being the outer vault's own result of this. A section the inner file sets is its
+ * own, whole; each plugin is one such part, and `false` turns one of the outer vault off. The name
+ * and id, which files are entries, and the publications are never taken.
+ */
+export const inheritConfig = (
+  own: unknown,
+  outer: unknown,
+): { readonly data: unknown; readonly keys: string[]; readonly plugins: string[] } => {
+  if (!isRecord(own) || !isRecord(outer)) return { data: own, keys: [], plugins: [] };
+  const data: Record<string, unknown> = { ...own };
+  const keys: string[] = [];
+  for (const section of INHERITED_SECTIONS) {
+    if (own[section] !== undefined || outer[section] === undefined) continue;
+    data[section] = outer[section];
+    keys.push(section);
+  }
+  const above = Object.entries(isRecord(outer.plugins) ? outer.plugins : {}).filter(
+    ([, settings]) => settings !== false,
+  );
+  const mine = isRecord(own.plugins) ? own.plugins : {};
+  const taken = above.filter(([name]) => mine[name] === undefined);
+  if (taken.length > 0) {
+    data.plugins = { ...Object.fromEntries(taken), ...mine };
+    keys.push(...taken.map(([name]) => `plugins.${name}`));
+  }
+  return { data, keys, plugins: above.map(([name]) => name) };
+};
+
 export const toVaultConfigFile = (config: VaultConfig): VaultConfigFile => ({
   vault: { id: config.id, name: config.name },
   entries: { include: [...config.include], exclude: [...config.exclude] },
@@ -137,6 +175,7 @@ export const toVaultConfigFile = (config: VaultConfig): VaultConfigFile => ({
   ...(config.editor !== undefined && { editor: config.editor }),
   ...(config.snapshot !== undefined && { snapshot: { push: config.snapshot.push } }),
   ...(config.plugins !== undefined && { plugins: { ...config.plugins } }),
+  ...(config.inherit === false && { inherit: false }),
   ...(config.publications !== undefined && {
     publications: Object.fromEntries(
       Object.entries(config.publications).map(([name, pub]) => [

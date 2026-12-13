@@ -32,7 +32,27 @@ export interface VaultConfig {
    * Read alongside `config.yaml` but never written back into it.
    */
   readonly astroThemes?: Readonly<Record<string, AstroThemeSpec>>;
+  /** `false`: takes nothing from the vault this one is inside (decision 0014); absent = inherits. */
+  readonly inherit?: false;
+  /** What this configuration takes from the vault around it; absent when nothing can come from one. */
+  readonly inherited?: Inherited;
 }
+
+/** What a vault's configuration takes from the nearest vault above it. */
+export interface Inherited {
+  /** The root of that vault. */
+  readonly from: string;
+  /**
+   * The parts in effect that the vault's own file does not set: `identity`, `editor`, `snapshot`,
+   * and `plugins.<name>` for each plugin.
+   */
+  readonly keys: readonly string[];
+  /** Every plugin the outer vault enables, whether or not this one has it its own way. */
+  readonly plugins: readonly string[];
+}
+
+/** The parts of a configuration an inner vault takes whole from the outer one unless it sets them. */
+export const INHERITED_SECTIONS = ['identity', 'editor', 'snapshot'] as const;
 
 /** A vault that has been located and whose configuration validated. */
 export interface OpenVault {

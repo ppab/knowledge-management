@@ -38,6 +38,38 @@ describe('listVaultTemplates', () => {
     });
   });
 
+  it('lists the templates of the vaults it inherits from, its own file first', async () => {
+    const f = fixture({ plugins: { tasks: {} } });
+    f.writtenTemplates.set('/vault/adr', 'mine');
+    const registry = unwrap(buildRegistry([tasks], f.scope));
+    const deps = {
+      templates: {
+        ...f.deps.templates,
+        inheritedTemplates: () =>
+          Promise.resolve([
+            { name: 'adr', root: '/outer' },
+            { name: 'meeting', root: '/outer' },
+            { name: 'tasks/step', root: '/outer' },
+          ]),
+      },
+    };
+    const listed = unwrap(await listVaultTemplates(deps, registry, '/vault'));
+    expect(listed.map(({ name, origin }) => [name, origin])).toEqual([
+      ['default', 'builtin'],
+      ['adr', 'vault'],
+      ['meeting', 'inherited'],
+      ['tasks/step', 'inherited'],
+      ['tasks/task', 'plugin'],
+    ]);
+    expect(listed[2]).toEqual({
+      name: 'meeting',
+      origin: 'inherited',
+      file: '/outer/.ofl/templates/meeting.md',
+      from: '/outer',
+    });
+    expect(listed[3]).toMatchObject({ plugin: 'tasks', from: '/outer' });
+  });
+
   it('leaves out what only another vault of the scope has', async () => {
     const f = fixture({ plugins: { tasks: {} } });
     f.addVault('/work', 'work');

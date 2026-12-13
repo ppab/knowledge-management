@@ -24,6 +24,32 @@ describe('configRows', () => {
     expect(rows.filter((r) => !r.setting).map((r) => r.key)).toEqual(['starters.add', 'scopes']);
   });
 
+  it('marks what comes from the vault around this one, and opens its template there', () => {
+    const inherited = { from: '/outer', keys: ['editor', 'plugins.todos'], plugins: ['todos'] };
+    const inner = {
+      root: '/outer/x',
+      config: { ...vault.config, editor: 'vi', plugins: { todos: {} }, inherited },
+    };
+    const rows = configRows({
+      vault: inner,
+      plugins,
+      templates: [
+        { name: 'adr', origin: 'inherited', file: '/outer/.ofl/templates/adr.md', from: '/outer' },
+      ],
+      user,
+    });
+    const row = (key: string) => rows.find((r) => r.key === key);
+    expect(row('editor')).toMatchObject({ value: 'vi', marker: 'inherited' });
+    expect(row('editor')?.description).toContain('from the vault at /outer');
+    expect(row('plugins.todos')).toMatchObject({ value: 'on', marker: 'inherited' });
+    expect(row('inherit')).toMatchObject({ value: 'on', marker: 'default' });
+    expect(row('templates.adr')).toMatchObject({
+      value: 'outer vault',
+      marker: 'inherited',
+      file: '/outer/.ofl/templates/adr.md',
+    });
+  });
+
   it('opens only templates that are files, and says why for the others', () => {
     const rows = configRows({
       vault,
