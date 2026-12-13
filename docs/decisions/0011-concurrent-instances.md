@@ -1,6 +1,6 @@
 # 0011 — Several instances on one vault
 
-Date: 2026-12-13 · Status: accepted (step 1 implemented) · issue
+Date: 2026-12-13 · Status: accepted (implemented) · issue
 [#2](https://github.com/ppab/openformlink/issues/2) · replaces the approach of PR
 [#8](https://github.com/ppab/openformlink/pull/8)
 
@@ -33,7 +33,10 @@ open, and a save checks whether the file changed and asks the person. An agent c
 1. **Done in [#25](https://github.com/ppab/openformlink/pull/25):** the comparison right before the last
    step, for `write` and `delete`, and turns within one process. PR #8 also gated the TUI during an
    editor session. That was dropped: the TUI is unmounted while the editor runs.
-2. A lock between processes, in a separate change.
+2. **Done:** a lock between `ofl` processes for that last step: a write transaction on
+   `.ofl/cache/lock.sqlite`, which the operating system releases when the process dies. Changes of
+   `.ofl/config.yaml` take it too. A process that cannot get it within five seconds answers
+   `UNAVAILABLE`.
 
 ## Consequences
 
@@ -44,7 +47,4 @@ open, and a save checks whether the file changed and asks the person. An agent c
 
 ## Open
 
-- **How the lock between processes works.** Proposed: a small SQLite file used only for locking, one
-  per vault, because the operating system releases its locks when a process dies. To be checked: vaults
-  on network file systems.
-- Whether the writes to `.ofl/config.yaml` take the same lock.
+- Vaults on network file systems, where file locking may not be reliable. Not tested.

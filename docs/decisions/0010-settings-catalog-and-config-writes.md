@@ -90,7 +90,7 @@ with the other dialogs.
   hand.
 - There is still a moment between the comparison and the rename in which another program's write would
   be lost. That includes a second `ofl`: two processes running `config set` in a tight loop lost 9 of
-  512 writes that were reported as saved. A lock would close the gap between `ofl` processes, but not
-  for editors, which do not take it.
+  512 writes that were reported as saved. Since [0011](./0011-concurrent-instances.md) a lock closes the
+  gap between `ofl` processes, but not for editors, which do not take it.
 - **Deliberately deferred:** editors for publications, scopes and themes; a settings schema for
   plugins; editing several vaults at once.
