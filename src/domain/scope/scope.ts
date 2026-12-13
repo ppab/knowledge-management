@@ -116,6 +116,12 @@ export const resolveWriteTarget = (
   return err(
     usage('This scope spans several vaults; pass --in <vault> to choose where to write', {
       vaults: open.map((v) => v.config.name),
+      // What each is for, so that a caller can take the one that clearly fits, or ask.
+      choices: open.map(({ root, config: { name, description } }) => ({
+        name,
+        root,
+        ...(description !== undefined && { description }),
+      })),
     }),
   );
 };

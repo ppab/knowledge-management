@@ -3,6 +3,7 @@ import type { AppError } from '../../domain/errors.js';
 import type { AnySummary } from '../../domain/entry/summary.js';
 import { ok, type Result } from '../../domain/result.js';
 import type { Scope } from '../../domain/scope/scope.js';
+import { isUnverified } from '../agents/verify-entry.js';
 import { datesInRange } from '../calendar/calendar.js';
 import type { AppDeps } from '../ports.js';
 import { withScope } from '../scope/session.js';
@@ -12,6 +13,8 @@ export interface ListFilters {
   readonly tag?: string;
   /** `YYYY-MM-DD` or `FROM..TO`; keeps notes bound to a date in the range. */
   readonly date?: string;
+  /** Only what an agent saved and no person has verified yet (decision 0016). */
+  readonly unverified?: boolean;
 }
 
 export type ScopedEntry = AnySummary & { readonly vault: string };
@@ -29,6 +32,7 @@ export const listEntries = (
       session.opened.flatMap(({ vault, index }) => {
         let entries = index.all();
         if (filters.unidentified) entries = entries.filter((e) => e.kind === 'unidentified');
+        if (filters.unverified) entries = entries.filter((e) => isUnverified(e.fields));
         if (filters.tag !== undefined) {
           const tag = filters.tag;
           entries = entries.filter((e) => e.tags.includes(tag));

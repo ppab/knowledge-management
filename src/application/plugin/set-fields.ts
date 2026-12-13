@@ -6,6 +6,7 @@ import type { Scope } from '../../domain/scope/scope.js';
 import { replaceRange } from '../../domain/text/text-edit.js';
 import { mutateEntry, type MutationOutcome } from '../mutations/mutate.js';
 import type { AppDeps } from '../ports.js';
+import { VERIFIED_KEY } from '../agents/guard.js';
 import { readEntryInScope, withScope } from '../scope/session.js';
 
 export interface SetFieldsInput {
@@ -29,8 +30,9 @@ export const setFields = (
   scope: Scope,
   input: SetFieldsInput,
 ): Promise<Result<MutationOutcome, AppError>> => {
-  const reserved = Object.keys(input.fields).filter((key) =>
-    (KNOWN_KEYS as readonly string[]).includes(key),
+  // `verified` is the mark of decision 0016: an agent's write sets it, a person's `verify` removes it.
+  const reserved = Object.keys(input.fields).filter(
+    (key) => (KNOWN_KEYS as readonly string[]).includes(key) || key === VERIFIED_KEY,
   );
   if (reserved.length > 0) {
     return Promise.resolve(

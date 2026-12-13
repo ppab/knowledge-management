@@ -1,3 +1,4 @@
+import { DEFAULT_VERIFY_POLICY, VERIFY_POLICIES } from '../../domain/agents/permissions.js';
 import type { UserConfig } from '../ports.js';
 import { absoluteEntryPath, vaultConfigPath } from '../../domain/vault/paths.js';
 import { VAULT_DIR, type OpenVault, type VaultConfig } from '../../domain/vault/vault.js';
@@ -45,6 +46,8 @@ export interface PluginSummary {
   readonly description: string;
 }
 
+const VERIFY = 'agents.verify';
+
 const STATIC_SETTINGS: readonly SettingSpec[] = [
   {
     key: 'vault.name',
@@ -61,6 +64,13 @@ const STATIC_SETTINGS: readonly SettingSpec[] = [
     type: 'string',
     readOnly: true,
     description: 'Permanent identity of the vault; never changes',
+  },
+  {
+    key: 'vault.description',
+    scope: 'vault',
+    section: 'Vault',
+    type: 'string',
+    description: 'What the vault is for, in a line; how an agent tells it from the others',
   },
   {
     key: 'editor',
@@ -128,6 +138,15 @@ const STATIC_SETTINGS: readonly SettingSpec[] = [
     default: false,
     description: 'A snapshot also pushes the branch to its remote',
   },
+  {
+    key: VERIFY,
+    scope: 'vault',
+    section: 'Agents',
+    type: 'enum',
+    values: VERIFY_POLICIES,
+    default: DEFAULT_VERIFY_POLICY,
+    description: 'When an entry an agent saved is unverified until a person verifies it',
+  },
 ];
 
 export const PLUGIN_PREFIX = 'plugins.';
@@ -184,6 +203,10 @@ export const valueOf = (config: VaultConfig, key: string): SettingValue | undefi
       return config.name;
     case 'vault.id':
       return config.id;
+    case 'vault.description':
+      return config.description;
+    case VERIFY:
+      return config.agents?.verify ?? DEFAULT_VERIFY_POLICY;
     case 'editor':
       return config.editor;
     case 'inherit':
@@ -222,7 +245,7 @@ export interface SettingReading {
 
 /** The part of a configuration a setting is inherited with: its section, or the plugin. */
 const inheritedPart = (key: string): string =>
-  key.startsWith(PLUGIN_PREFIX) ? key : key.slice(0, (key + '.').indexOf('.'));
+  key.startsWith(PLUGIN_PREFIX) || key === VERIFY ? key : key.slice(0, (key + '.').indexOf('.'));
 
 /** Whether the value of a setting comes from the vault around this one. */
 export const isInherited = (config: VaultConfig, key: string): boolean =>

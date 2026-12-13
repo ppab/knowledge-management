@@ -1,3 +1,4 @@
+import type { AgentRules, VerifyPolicy } from '../agents/permissions.js';
 import type { IdentityConfig } from '../identity/identity.js';
 import type { AstroThemeSpec } from '../publishing/astro-theme.js';
 import type { Publication } from '../publishing/publication.js';
@@ -17,6 +18,8 @@ export const TEMPLATES_DIR = 'templates';
 export interface VaultConfig {
   readonly id: VaultId;
   readonly name: string;
+  /** What the vault is for, in a line: how an agent tells it from the others (decision 0013). */
+  readonly description?: string;
   readonly include: readonly string[];
   readonly exclude: readonly string[];
   readonly identity: IdentityConfig;
@@ -32,10 +35,22 @@ export interface VaultConfig {
    * Read alongside `config.yaml` but never written back into it.
    */
   readonly astroThemes?: Readonly<Record<string, AstroThemeSpec>>;
+  /** What the vault lets agents do, and when what they saved needs verifying; absent = no say. */
+  readonly agents?: AgentSettings;
   /** `false`: takes nothing from the vault this one is inside (decision 0014); absent = inherits. */
   readonly inherit?: false;
   /** What this configuration takes from the vault around it; absent when nothing can come from one. */
   readonly inherited?: Inherited;
+}
+
+export interface AgentSettings {
+  /**
+   * Limits on what a person's configuration grants; the stricter applies. Those of the vaults
+   * around this one are part of it, whatever `inherit` says: a limit only gets stricter going down.
+   */
+  readonly limits?: AgentRules;
+  /** Absent: `always`. */
+  readonly verify?: VerifyPolicy;
 }
 
 /** What a vault's configuration takes from the nearest vault above it. */
@@ -44,7 +59,7 @@ export interface Inherited {
   readonly from: string;
   /**
    * The parts in effect that the vault's own file does not set: `identity`, `editor`, `snapshot`,
-   * and `plugins.<name>` for each plugin.
+   * `agents.verify`, and `plugins.<name>` for each plugin.
    */
   readonly keys: readonly string[];
   /** Every plugin the outer vault enables, whether or not this one has it its own way. */

@@ -22,6 +22,34 @@ describe('user config', () => {
     });
   });
 
+  it('reads what agents may do per vault, with the paths expanded', () => {
+    const parse = (agents: unknown) =>
+      parseUserConfig({ agents }, '/home/u/.config/ofl', '/home/u');
+    expect(unwrap(parseUserConfig({}, '/c', '/h'))).not.toHaveProperty('agents');
+    expect(
+      unwrap(
+        parse({
+          vaults: { '~/notes/work': { read: 'allow', edit: 'review' }, '/abs/team': null },
+        }),
+      ).agents,
+    ).toEqual({
+      vaults: { '/home/u/notes/work': { read: 'allow', edit: 'review' }, '/abs/team': {} },
+    });
+    // A section that lists nothing reaches nothing, which is not the same as no section.
+    expect(unwrap(parse({})).agents).toEqual({ vaults: {} });
+    for (const rules of [
+      { read: 'review' },
+      { publish: 'review' },
+      { edit: 'yes' },
+      { save: 'allow' },
+    ]) {
+      expect(parse({ vaults: { '/v': rules } })).toMatchObject({
+        ok: false,
+        error: { code: 'VALIDATION' },
+      });
+    }
+  });
+
   describe('repository', () => {
     let home: string;
     beforeEach(async () => {

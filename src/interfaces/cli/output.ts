@@ -15,6 +15,7 @@ export const EXIT_CODES: Readonly<Record<ErrorCode, number>> = {
   CONFLICT: 5,
   VALIDATION: 6,
   UNAVAILABLE: 7,
+  FORBIDDEN: 8,
 };
 
 export const reportError = (ctx: CliContext, error: AppError): number => {

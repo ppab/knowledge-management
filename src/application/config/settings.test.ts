@@ -30,6 +30,7 @@ describe('settings catalog', () => {
     expect(catalog.map((s) => s.key)).toEqual([
       'vault.name',
       'vault.id',
+      'vault.description',
       'editor',
       'inherit',
       'entries.include',
@@ -37,6 +38,7 @@ describe('settings catalog', () => {
       'identity.strategy',
       'identity.format',
       'snapshot.push',
+      'agents.verify',
       'plugins.todos',
       'plugins.goals',
     ]);
@@ -69,7 +71,7 @@ describe('readSettings', () => {
   it('reads a minimal file as defaults: the catalog and the schema agree on them', () => {
     const vault = vaultOf();
     for (const { spec, value, isDefault } of readSettings(vault, plugins)) {
-      const own = spec.key.startsWith('vault.');
+      const own = spec.key === 'vault.name' || spec.key === 'vault.id';
       expect([spec.key, isDefault]).toEqual([spec.key, !own]);
       if (!own) expect(value).toEqual(spec.default);
     }

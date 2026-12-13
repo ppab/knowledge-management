@@ -34,7 +34,27 @@ export interface CaptureEntryInput {
    * string). They override whatever the template wrote for the same key.
    */
   readonly fields?: Readonly<Record<string, FieldValue>>;
+  /**
+   * The text of the entry, as Markdown. It goes where the template says `{{body}}`, else after
+   * what the template renders.
+   */
+  readonly body?: string;
 }
+
+/** Text as the end of a file: one newline after it, none when there is no text. */
+const asLastText = (text: string): string => (text.trim() === '' ? '' : `${text.trimEnd()}\n`);
+
+/** `rendered` with `text` after it, a blank line between the two. */
+export const appendText = (rendered: string, text: string): string => {
+  const last = asLastText(text);
+  if (last === '') return rendered;
+  return rendered.trim() === ''
+    ? rendered.replace(/\s*$/, '') + last
+    : `${rendered.trimEnd()}\n\n${last}`;
+};
+
+/** The template variable that stands for the text given to `capture`. */
+const BODY = 'body';
 
 export const isoDate = (d: Date): string =>
   `${String(d.getFullYear()).padStart(4, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -169,6 +189,8 @@ export const captureEntry = async (
     ...input.variables,
     ...baseVariables(vault, template.value, input.title, now, entriesDir),
     id: id.value,
+    // A template that places the text has it, empty when none was given.
+    ...(template.value.variables.includes(BODY) && { [BODY]: (input.body ?? '').trimEnd() }),
   };
 
   // Validate every placeholder up front so nothing is generated or written on a gap.
@@ -219,7 +241,11 @@ export const captureEntry = async (
     if (!withFields.ok) return withFields;
     yamlText = withFields.value;
   }
-  const body = substitute(template.value.body);
+  const rendered = substitute(template.value.body);
+  const body =
+    input.body === undefined || template.value.variables.includes(BODY)
+      ? rendered
+      : appendText(rendered, input.body);
   const content = wrapFrontmatter(yamlText) + body;
 
   // A template's path is relative to the notes directory (`/` anchors it at the vault root);
@@ -261,7 +287,7 @@ export const captureEntry = async (
   }
   const entry = loadEntry(deps, {
     path: path.value,
-    source: content,
+    source: written.value.source ?? content,
     version: written.value.version,
   });
   if (entry.kind !== 'entry') {

@@ -1,6 +1,6 @@
 # 0012 — Agents as writers, and who wrote what
 
-Date: 2026-12-13 · Status: accepted (not implemented) · follows
+Date: 2026-12-13 · Status: accepted (writing from the CLI implemented; attribution not yet) · follows
 [0010](./0010-settings-catalog-and-config-writes.md), [0011](./0011-concurrent-instances.md) ·
 permissions: [0013](./0013-agent-access-to-vaults.md)
 
@@ -73,9 +73,11 @@ system account.
 After the two steps of [0011](./0011-concurrent-instances.md) and the first of
 [0014](./0014-nested-vaults.md):
 
-1. Attribution and `user.name`.
-2. Writing from the CLI, with the permissions of [0013](./0013-agent-access-to-vaults.md) as `allow`
-   and `deny`, and verifying what agents saved ([0016](./0016-verifying-agent-entries.md)).
+1. Attribution and `user.name`. Not done yet: step 2 was built first, and names the agent in the
+   message of the revision it records.
+2. **Done:** writing from the CLI, with the permissions of
+   [0013](./0013-agent-access-to-vaults.md) as `allow` and `deny`, and verifying what agents saved
+   ([0016](./0016-verifying-agent-entries.md)). See [agents.md](../agents.md).
 3. Templates that guide ([0015](./0015-templates-that-guide.md)) and a skill file that teaches an agent
    to read, write and handle `CONFLICT`.
 4. `review`: a change stays pending until a person accepts it.
@@ -83,9 +85,9 @@ After the two steps of [0011](./0011-concurrent-instances.md) and the first of
 
 ## Open
 
-- **Command names.** Proposed: `capture --body-file -`, `write <id> --expect <version> --body-file -`
-  (the version is required) and `append <id> --body-file -`.
-- **How an agent identifies itself.** Proposed: `OFL_ACTOR`, with the model and session beside it.
+- **The model and session of an agent,** beside its name. The name is `OFL_ACTOR`, and the commands
+  are `capture --body-file -`, `write <id> --expect <version> --body-file -` (the version is
+  required) and `append <id> --body-file -`.
 - **Publishing.** Proposed: agent names are left out of published output unless asked for.
 - **Pending changes:** where they are stored and how they are reviewed. Proposed: under `.ofl/`, outside
   the entries, and `ofl review` lists them. One made against an older version is a `CONFLICT`, and an accepted one records both the

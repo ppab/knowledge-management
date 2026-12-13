@@ -160,14 +160,26 @@ export const registerMaintenanceCommands = (program: Command, io: CliIo, exit: E
                 ? await currentScope(ctx)
                 : await loadScope(ctx.deps, { cwd: ctx.cwd, scope: name });
             if (!loaded.ok) return loaded;
-            return ok(describeScope(loaded.value));
+            const description = describeScope(loaded.value);
+            const { agent } = ctx;
+            if (!agent) return ok(description);
+            // What the agent asking may do in each vault, so that it need not find out by trying.
+            const members = await Promise.all(
+              description.members.map(async (member) => {
+                const access = member.available ? await agent.access(member.root) : undefined;
+                return access?.ok
+                  ? { ...member, permissions: access.value.rules, verify: access.value.verify }
+                  : member;
+              }),
+            );
+            return ok({ ...description, members, actor: agent.actor.name });
           },
           (description) =>
             [
               `scope: ${description.name ?? '(ad hoc)'}`,
               ...description.members.map((m) =>
                 m.available
-                  ? `  ${m.name ?? ''}  ${m.root}  available`
+                  ? `  ${m.name ?? ''}  ${m.root}  available${m.description === undefined ? '' : `  ${m.description}`}`
                   : `  -  ${m.root}  unavailable: ${m.reason ?? ''}`,
               ),
             ].join('\n'),

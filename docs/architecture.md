@@ -53,6 +53,10 @@ Properties:
   from within, an inner vault is the whole scope. Its configuration is loaded with what it inherits
   already merged in, and its templates fall back to the outer vault's, both in `infrastructure/`: the
   application sees one effective configuration and `inherited`, which says what came from above.
+- **Agents are limited at the ports** ([agents.md](./agents.md), decision 0013). A caller that sets
+  `OFL_ACTOR` gets `AppDeps` wrapped by `application/agents/guard.ts`: each port that reaches a vault
+  checks the action first, marks what is saved as unverified, and records it as a revision. Use cases
+  need no check of their own, so a command added later is covered too.
 - **CLI and TUI are thin.** Both call the same `application/` services. The TUI adds only a
   screen stack, a rendered↔source map for selection, and a file watcher.
 - **Revisions are explicit.** Nothing auto-commits. `snapshot` records a revision of exactly one note.
@@ -362,13 +366,18 @@ ofl config show [--user]                  # settings with values, defaults and f
 ofl config set <key> <value...> [--in <vault>] [--yes]   # one vault setting; --yes: do not ask to confirm
 ofl config unset <key> [--in <vault>] [--yes]            # back to the default
 ofl capabilities --json                   # commands, exit codes, plugins, the settings catalog, starter templates
+ofl capture --title <t> --body-file <file|->        # the text of the new entry, from a file or stdin
+ofl write <id> --expect <version> --body-file <file|-> [--dry-run]   # replace the text; CONFLICT if it changed
+ofl append <id> --body-file <file|-> [--expect <version>] [--dry-run]
+ofl list --unverified                     # what an agent saved and no person has verified
+ofl verify <id> [--expect <version>]      # a person has read it; refused to agents
 
 Global: --scope <name> | --vault <path> (repeatable)  (default: nearest vault from cwd)
         --json  --dry-run  --no-interactive  --cwd <dir>
 ```
 
 Exit codes: `0` ok · `1` unexpected · `2` usage · `3` not found · `4` ambiguous · `5` conflict ·
-`6` validation · `7` vault unavailable. With `--json`, errors are
+`6` validation · `7` vault unavailable · `8` forbidden to an agent. With `--json`, errors are
 `{ "error": { "code", "message", "details" } }` on stdout; nothing ever prompts.
 
 ## 6. TUI
