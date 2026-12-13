@@ -8,7 +8,6 @@ import type {
   ReleaseProvider,
   RevisionProvider,
   TemplateRepository,
-  UserConfig,
   VaultRepository,
 } from '../../src/application/ports.js';
 import { builtinStarterSource } from '../../src/application/templates/starters.js';
@@ -499,7 +498,7 @@ export const fixture = (overrides: Partial<VaultConfig> = {}): Fixture => {
   const templates = new Map<string, string>();
   const writtenTemplates = new Map<string, string>();
   const snippets = new Map<string, string>();
-  const userConfig: UserConfig & { scopes: Record<string, { vaults: string[] }> } = { scopes: {} };
+  const userConfig: Fixture['userConfig'] = { scopes: {} };
   const configFailures: FakeConfigFailures = { vaults: new Map() };
   let userDirs = 0;
   const revisions = createFakeRevisions(roots);
@@ -564,6 +563,17 @@ export const fixture = (overrides: Partial<VaultConfig> = {}): Fixture => {
       ensureDir: () => {
         userDirs += 1;
         return Promise.resolve(ok(undefined));
+      },
+      setAgentRules: (root, rules) => {
+        const vaultsNow = { ...userConfig.agents?.vaults };
+        const next: Record<string, string> = { ...vaultsNow[root] };
+        for (const [action, value] of Object.entries(rules)) {
+          if (value === null) Reflect.deleteProperty(next, action);
+          else next[action] = value;
+        }
+        const written = !isDeepStrictEqual(vaultsNow[root], next) || !userConfig.agents;
+        userConfig.agents = { vaults: { ...vaultsNow, [root]: next } };
+        return Promise.resolve(ok({ written }));
       },
     },
     outputs,

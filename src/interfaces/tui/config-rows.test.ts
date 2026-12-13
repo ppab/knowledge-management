@@ -138,6 +138,7 @@ describe('configRows', () => {
       'Identity',
       'Snapshots',
       'Agents',
+      'Agent limits',
       'Plugins',
       'Templates',
       'User · /u/config.yaml',

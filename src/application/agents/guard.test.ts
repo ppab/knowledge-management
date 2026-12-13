@@ -9,6 +9,7 @@ import { writeBody } from '../entries/write-body.js';
 import { updateSettings } from '../config/update-settings.js';
 import { loadScope } from '../vault/vault.js';
 import { agentScope } from './agent-scope.js';
+import { updateGrants } from './grants.js';
 import { guardAgent, markUnverified } from './guard.js';
 import { verifyEntry } from './verify-entry.js';
 
@@ -63,6 +64,11 @@ describe('the guard — without an agents section', () => {
       await updateSettings(deps, f.vault, [], [{ key: 'vault.name', value: 'mine' }]),
     ).toMatchObject(FORBIDDEN);
     expect(await deps.templates.writeTemplate('/vault', 'x', 'y')).toMatchObject(FORBIDDEN);
+    // Least of all what it is itself allowed.
+    expect(
+      await updateGrants(deps, f.vault, [{ key: 'grants.delete', value: 'allow' }]),
+    ).toMatchObject(FORBIDDEN);
+    expect(f.userConfig).not.toHaveProperty('agents');
     expect(f.vaults.get('/vault')?.name).toBe('monitor');
   });
 

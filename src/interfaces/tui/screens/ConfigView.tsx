@@ -25,6 +25,7 @@ import {
 import { useLoad, useTui } from '../context.js';
 import { isBack, isDown, isUp } from '../keys.js';
 import { clamp, windowStart, type Screen } from '../model.js';
+import { readGrants } from '../../../application/agents/grants.js';
 import { useSettingEdit } from './setting-edit.js';
 import { useStartersFlow } from './starters-flow.js';
 
@@ -211,6 +212,7 @@ export const ConfigView = ({ screen }: { readonly screen: ConfigScreen }) => {
     plugins,
     ...(templates && { templates }),
     broken,
+    ...(vault && user.value && { grants: readGrants(vault, user.value) }),
     user: {
       file: userFile,
       config: user.value ?? { scopes: {} },

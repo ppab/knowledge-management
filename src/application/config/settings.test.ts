@@ -39,6 +39,11 @@ describe('settings catalog', () => {
       'identity.format',
       'snapshot.push',
       'agents.verify',
+      'agents.read',
+      'agents.create',
+      'agents.edit',
+      'agents.delete',
+      'agents.publish',
       'plugins.todos',
       'plugins.goals',
     ]);
