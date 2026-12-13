@@ -1,4 +1,4 @@
-import { relative, resolve } from 'node:path';
+import { posix } from 'node:path';
 import type { RevisionProvider } from '../../application/ports.js';
 import { appError, notFound, unavailable, type AppError } from '../../domain/errors.js';
 import { err, ok, type Result } from '../../domain/result.js';
@@ -48,6 +48,16 @@ const parseLog = (text: string, fallbackPath: string): Revision[] => {
   return revisions;
 };
 
+/**
+ * Where a vault sits in its repository. Both come from git: it resolves symlinks, so comparing its
+ * top level with the vault's path as the user wrote it would place the vault outside.
+ */
+interface Worktree {
+  readonly top: string;
+  /** The vault relative to `top`, with a trailing slash; empty when it is the top level. */
+  readonly prefix: string;
+}
+
 const NO_COMMITS = /does not have any commits yet|bad default revision|unknown revision/;
 
 export const createGitRevisionProvider = (options: GitOptions = {}): RevisionProvider => {
@@ -59,26 +69,26 @@ export const createGitRevisionProvider = (options: GitOptions = {}): RevisionPro
     LC_ALL: 'C',
   };
   const writeEnv: NodeJS.ProcessEnv = { ...process.env, ...options.env };
-  const topLevels = new Map<string, string>();
+  const worktrees = new Map<string, Worktree>();
 
   /** The repository holding `root`, or `null` when there is none; positive answers are cached. */
-  const topLevel = async (root: string): Promise<Result<string | null, AppError>> => {
-    const cached = topLevels.get(root);
+  const worktreeOf = async (root: string): Promise<Result<Worktree | null, AppError>> => {
+    const cached = worktrees.get(root);
     if (cached !== undefined) return ok(cached);
-    const run = await runGit(root, ['rev-parse', '--show-toplevel'], readEnv);
+    const run = await runGit(root, ['rev-parse', '--show-toplevel', '--show-prefix'], readEnv);
     if (!run.ok) return run;
     if (run.value.code !== 0) {
       return /not a git repository/i.test(run.value.stderr)
         ? ok(null)
         : err(unavailable(`git rev-parse failed in ${root}: ${output(run.value)}`));
     }
-    const top = run.value.stdout.trim();
-    topLevels.set(root, top);
-    return ok(top);
+    const [top = '', prefix = ''] = run.value.stdout.split(/\r?\n/);
+    const worktree = { top, prefix };
+    worktrees.set(root, worktree);
+    return ok(worktree);
   };
 
-  const repoPath = (top: string, root: string, path: string): string =>
-    relative(top, resolve(root, path)).replace(/\\/g, '/');
+  const repoPath = ({ prefix }: Worktree, path: string): string => posix.join(prefix, path);
 
   const log = async (
     top: string,
@@ -112,8 +122,8 @@ export const createGitRevisionProvider = (options: GitOptions = {}): RevisionPro
 
   return {
     async isRepository(dir) {
-      const top = await topLevel(dir);
-      return top.ok ? ok(top.value !== null) : top;
+      const tree = await worktreeOf(dir);
+      return tree.ok ? ok(tree.value !== null) : tree;
     },
 
     async init(dir) {
@@ -130,20 +140,20 @@ export const createGitRevisionProvider = (options: GitOptions = {}): RevisionPro
     },
 
     async status(root, path): Promise<Result<RevisionStatus, AppError>> {
-      const top = await topLevel(root);
-      if (!top.ok) return top;
-      if (top.value === null) return ok({ kind: 'unversioned' });
-      const file = repoPath(top.value, root, path);
-      const last = await log(top.value, file, 1);
+      const tree = await worktreeOf(root);
+      if (!tree.ok) return tree;
+      if (tree.value === null) return ok({ kind: 'unversioned' });
+      const file = repoPath(tree.value, path);
+      const last = await log(tree.value.top, file, 1);
       if (!last.ok) return last;
       const [revision] = last.value;
       if (!revision) return ok({ kind: 'unrecorded' });
       // The last revision may have removed the file; then the working file is a new one.
-      const inHead = await runGit(top.value, ['cat-file', '-e', `HEAD:${file}`], readEnv);
+      const inHead = await runGit(tree.value.top, ['cat-file', '-e', `HEAD:${file}`], readEnv);
       if (!inHead.ok) return inHead;
       if (inHead.value.code !== 0) return ok({ kind: 'unrecorded' });
       const diff = await runGit(
-        top.value,
+        tree.value.top,
         ['diff', '--quiet', 'HEAD', '--', `:(literal)${file}`],
         readEnv,
       );
@@ -154,17 +164,21 @@ export const createGitRevisionProvider = (options: GitOptions = {}): RevisionPro
     },
 
     async list(root, path) {
-      const top = await topLevel(root);
-      if (!top.ok) return top;
-      if (top.value === null) return ok([]);
-      return log(top.value, repoPath(top.value, root, path));
+      const tree = await worktreeOf(root);
+      if (!tree.ok) return tree;
+      if (tree.value === null) return ok([]);
+      return log(tree.value.top, repoPath(tree.value, path));
     },
 
     async read(root, revision) {
-      const top = await topLevel(root);
-      if (!top.ok) return top;
-      if (top.value === null) return err(notVersioned(root));
-      const run = await runGit(top.value, ['show', `${revision.id}:${revision.path}`], readEnv);
+      const tree = await worktreeOf(root);
+      if (!tree.ok) return tree;
+      if (tree.value === null) return err(notVersioned(root));
+      const run = await runGit(
+        tree.value.top,
+        ['show', `${revision.id}:${revision.path}`],
+        readEnv,
+      );
       if (!run.ok) return run;
       if (run.value.code === 0) return ok(run.value.stdout);
       return err(
@@ -177,11 +191,11 @@ export const createGitRevisionProvider = (options: GitOptions = {}): RevisionPro
     },
 
     async record(root, path, message) {
-      const top = await topLevel(root);
-      if (!top.ok) return top;
-      if (top.value === null) return err(notVersioned(root));
-      const file = repoPath(top.value, root, path);
-      const added = await runGit(top.value, ['add', '--', `:(literal)${file}`], writeEnv);
+      const tree = await worktreeOf(root);
+      if (!tree.ok) return tree;
+      if (tree.value === null) return err(notVersioned(root));
+      const file = repoPath(tree.value, path);
+      const added = await runGit(tree.value.top, ['add', '--', `:(literal)${file}`], writeEnv);
       if (!added.ok) return added;
       if (added.value.code !== 0) {
         return err(
@@ -192,7 +206,7 @@ export const createGitRevisionProvider = (options: GitOptions = {}): RevisionPro
         );
       }
       const committed = await runGit(
-        top.value,
+        tree.value.top,
         ['commit', '-m', message, '--', `:(literal)${file}`],
         writeEnv,
       );
@@ -207,7 +221,7 @@ export const createGitRevisionProvider = (options: GitOptions = {}): RevisionPro
           ),
         );
       }
-      const recorded = await log(top.value, file, 1);
+      const recorded = await log(tree.value.top, file, 1);
       if (!recorded.ok) return recorded;
       const [revision] = recorded.value;
       return revision
@@ -217,10 +231,10 @@ export const createGitRevisionProvider = (options: GitOptions = {}): RevisionPro
 
     // A bare `git push`: the user's upstream and `push.default` decide where the branch goes.
     async push(root) {
-      const top = await topLevel(root);
-      if (!top.ok) return top;
-      if (top.value === null) return err(notVersioned(root));
-      const pushed = await runGit(top.value, ['push'], writeEnv);
+      const tree = await worktreeOf(root);
+      if (!tree.ok) return tree;
+      if (tree.value === null) return err(notVersioned(root));
+      const pushed = await runGit(tree.value.top, ['push'], writeEnv);
       if (!pushed.ok) return pushed;
       if (pushed.value.code === 0) return ok(undefined);
       const text = output(pushed.value);

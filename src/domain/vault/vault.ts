@@ -36,7 +36,10 @@ export interface VaultConfig {
 
 /** A vault that has been located and whose configuration validated. */
 export interface OpenVault {
+  /** As the user wrote it, or as found from the working directory. */
   readonly root: string;
+  /** `root` with symlinks resolved; absent when that is the same path. */
+  readonly realRoot?: string;
   readonly config: VaultConfig;
 }
 

@@ -140,9 +140,12 @@ const openMember = async (deps: AppDeps, root: string): Promise<ScopeMember> => 
     return { available: false, root, reason: `no ${VAULT_DIR}/config.yaml` };
   }
   const config = await deps.vaults.load(root);
-  return config.ok
-    ? { available: true, root, vault: { root, config: config.value } }
-    : { available: false, root, reason: config.error.message, error: config.error };
+  if (!config.ok) {
+    return { available: false, root, reason: config.error.message, error: config.error };
+  }
+  const realRoot = await deps.vaults.realRoot(root);
+  const vault = { root, ...(realRoot !== root && { realRoot }), config: config.value };
+  return { available: true, root, vault };
 };
 
 /**
