@@ -1,7 +1,8 @@
 # 0012 — Agents as writers, and who wrote what
 
 Date: 2026-12-13 · Status: accepted (not implemented) · follows
-[0010](./0010-settings-catalog-and-config-writes.md), [0011](./0011-concurrent-instances.md)
+[0010](./0010-settings-catalog-and-config-writes.md), [0011](./0011-concurrent-instances.md) ·
+permissions: [0013](./0013-agent-access-to-vaults.md)
 
 ## Context
 
@@ -20,18 +21,10 @@ not stay the only place where history is kept.
 Agents that can run commands come first. An MCP server follows once that is solid, for agents that
 cannot. Both call the same use cases, so the rules here hold for both.
 
-### Each vault says what agents may do
+### What agents may do is set per vault and per action
 
-A vault setting, `agents.writes`:
-
-| Value     | An agent's change                                           |
-| --------- | ----------------------------------------------------------- |
-| `direct`  | is written at once, and a revision of the entry is recorded |
-| `propose` | is kept as a proposal that a person accepts or rejects      |
-| `off`     | is refused; agents only read                                |
-
-An agent identifies itself on each run. This is a guardrail, not a security boundary: an agent with a
-shell can leave its name out or edit the files directly. A hard limit needs file permissions.
+[0013](./0013-agent-access-to-vaults.md) defines the permissions: which vaults an agent reaches, and
+whether each action there is allowed, held for review or denied.
 
 ### Attribution does not depend on Git
 
@@ -74,9 +67,10 @@ system account.
 After the two steps of [0011](./0011-concurrent-instances.md):
 
 1. Attribution and `user.name`.
-2. Writing from the CLI, with `agents.writes` as `direct` and `off`.
+2. Writing from the CLI, with the permissions of [0013](./0013-agent-access-to-vaults.md) as `allow`
+   and `deny`.
 3. A skill file that teaches an agent to read, write and handle `CONFLICT`.
-4. `propose`.
+4. `review`: holding a change until a person accepts it.
 5. The MCP server.
 
 ## Open
@@ -84,7 +78,7 @@ After the two steps of [0011](./0011-concurrent-instances.md):
 - **Command names.** Proposed: `capture --body-file -`, `write <id> --expect <version> --body-file -`
   (the version is required) and `append <id> --body-file -`.
 - **How an agent identifies itself.** Proposed: `OFL_ACTOR`, with the model and session beside it.
-- **The default of `agents.writes`.** Proposed: `direct`.
 - **Publishing.** Proposed: agent names are left out of published output unless asked for.
-- **Proposals:** where they are stored and how they are reviewed. One made against an older version is
-  a `CONFLICT`, and an accepted one records both the agent and who accepted it.
+- **Changes held for review:** where they are stored and how they are reviewed. Proposed: `ofl review`
+  lists them. One made against an older version is a `CONFLICT`, and an accepted one records both the
+  agent and who accepted it.
