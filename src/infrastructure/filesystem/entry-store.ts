@@ -123,6 +123,28 @@ const locate = async (
   }
 };
 
+/** The last step of the writers of each vault, by real root; gone once nobody waits. */
+const turns = new Map<string, Promise<void>>();
+
+/**
+ * Runs `step` after those already queued for the vault. A writer compares the version and replaces
+ * or removes the file in one turn, so of two that read the same version the second one sees what the
+ * first one did. The turn is the vault's, not the path's: two paths can lead to one file through a
+ * symlink. It only orders the writers of this process (docs/architecture.md §4).
+ */
+const inTurn = <T>(realRoot: string, step: () => Promise<T>): Promise<T> => {
+  const result = (turns.get(realRoot) ?? Promise.resolve()).then(step);
+  const settled = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  turns.set(realRoot, settled);
+  void settled.then(() => {
+    if (turns.get(realRoot) === settled) turns.delete(realRoot);
+  });
+  return result;
+};
+
 export const createEntryStore = (): EntryStore => {
   // A vault root is stable for the life of the store, so its real path is resolved once per root
   // and shared across every read/write/list rather than paying a `realpath(root)` syscall each
@@ -135,6 +157,55 @@ export const createEntryStore = (): EntryStore => {
       realRoots.set(root, cached);
     }
     return cached;
+  };
+
+  const read = async (root: string, path: string): Promise<Result<EntryDocument, AppError>> => {
+    const realRoot = await rootReal(root);
+    const located = await locate(realRoot, root, path);
+    if (!located.ok) return located;
+    try {
+      // Fingerprint first: if the file changes between the two calls, the next refresh re-reads.
+      const s = await stat(located.value.absolute);
+      const source = await readFile(located.value.absolute, 'utf8');
+      return ok({
+        path,
+        source,
+        version: contentVersion(source),
+        mtime: s.mtimeMs,
+        size: s.size,
+        ...(located.value.physicalKey !== undefined && {
+          physicalKey: located.value.physicalKey,
+        }),
+      });
+    } catch (cause) {
+      return errno(cause) === 'ENOENT'
+        ? err(notFound(`No file at ${path}`, { path }))
+        : err(unavailable(`Cannot read ${path}`, { path, cause: String(cause) }));
+    }
+  };
+
+  /** `CONFLICT` when the file is no longer the one the caller read; no expectation always holds. */
+  const checkUnchanged = async (
+    root: string,
+    path: string,
+    expectedVersion: string | undefined,
+  ): Promise<Result<void, AppError>> => {
+    if (expectedVersion === undefined) return ok(undefined);
+    const current = await read(root, path);
+    if (!current.ok) {
+      return current.error.code === 'NOT_FOUND'
+        ? err(conflict(`${path} was deleted since it was read`, { path }))
+        : current;
+    }
+    return current.value.version === expectedVersion
+      ? ok(undefined)
+      : err(
+          conflict(`${path} was modified since it was read`, {
+            path,
+            expectedVersion,
+            currentVersion: current.value.version,
+          }),
+        );
   };
 
   return {
@@ -163,30 +234,7 @@ export const createEntryStore = (): EntryStore => {
       return files;
     },
 
-    async read(root, path): Promise<Result<EntryDocument, AppError>> {
-      const realRoot = await rootReal(root);
-      const located = await locate(realRoot, root, path);
-      if (!located.ok) return located;
-      try {
-        // Fingerprint first: if the file changes between the two calls, the next refresh re-reads.
-        const s = await stat(located.value.absolute);
-        const source = await readFile(located.value.absolute, 'utf8');
-        return ok({
-          path,
-          source,
-          version: contentVersion(source),
-          mtime: s.mtimeMs,
-          size: s.size,
-          ...(located.value.physicalKey !== undefined && {
-            physicalKey: located.value.physicalKey,
-          }),
-        });
-      } catch (cause) {
-        return errno(cause) === 'ENOENT'
-          ? err(notFound(`No file at ${path}`, { path }))
-          : err(unavailable(`Cannot read ${path}`, { path, cause: String(cause) }));
-      }
-    },
+    read,
 
     async write(root, path, source, options = {}) {
       const realRoot = await rootReal(root);
@@ -205,23 +253,9 @@ export const createEntryStore = (): EntryStore => {
           : located.value.absolute;
       const version = contentVersion(source);
 
-      if (options.expectedVersion !== undefined) {
-        const current = await this.read(root, path);
-        if (!current.ok) {
-          return current.error.code === 'NOT_FOUND'
-            ? err(conflict(`${path} was deleted since it was read`, { path }))
-            : current;
-        }
-        if (current.value.version !== options.expectedVersion) {
-          return err(
-            conflict(`${path} was modified since it was read`, {
-              path,
-              expectedVersion: options.expectedVersion,
-              currentVersion: current.value.version,
-            }),
-          );
-        }
-      }
+      // Fail early, before making any directory. The check that counts is the one in the turn below.
+      const early = await checkUnchanged(root, path, options.expectedVersion);
+      if (!early.ok) return early;
 
       let temp: string | undefined;
       try {
@@ -234,21 +268,24 @@ export const createEntryStore = (): EntryStore => {
         if (outside(realRoot, parentReal, true)) {
           return err(validation(`${path} resolves outside the vault's note area`, { path }));
         }
-        temp = `${target}.${randomBytes(6).toString('hex')}.tmp`;
-        await writeFile(temp, source, 'utf8');
-        if (options.createOnly) {
+        const staged = `${target}.${randomBytes(6).toString('hex')}.tmp`;
+        temp = staged;
+        await writeFile(staged, source, 'utf8');
+        return await inTurn(realRoot, async () => {
+          const unchanged = await checkUnchanged(root, path, options.expectedVersion);
+          if (!unchanged.ok) return unchanged;
           // link() fails with EEXIST if the target exists: an atomic create-if-absent.
-          await link(temp, target);
-          await unlink(temp);
-        } else {
-          await rename(temp, target);
-        }
-        return ok({ version });
+          if (options.createOnly) await link(staged, target);
+          else await rename(staged, target);
+          return ok({ version });
+        });
       } catch (cause) {
-        if (temp !== undefined) await unlink(temp).catch(() => undefined);
         return errno(cause) === 'EEXIST'
           ? err(conflict(`${path} already exists`, { path }))
           : err(unavailable(`Cannot write ${path}`, { path, cause: String(cause) }));
+      } finally {
+        // Gone already after a rename; left over by a link, a conflict or a failure.
+        if (temp !== undefined) await unlink(temp).catch(() => undefined);
       }
     },
 
@@ -256,28 +293,15 @@ export const createEntryStore = (): EntryStore => {
       const realRoot = await rootReal(root);
       const located = await locate(realRoot, root, path);
       if (!located.ok) return located;
-      if (options.expectedVersion !== undefined) {
-        const current = await this.read(root, path);
-        if (!current.ok) {
-          return current.error.code === 'NOT_FOUND'
-            ? err(conflict(`${path} was deleted since it was read`, { path }))
-            : current;
-        }
-        if (current.value.version !== options.expectedVersion) {
-          return err(
-            conflict(`${path} was modified since it was read`, {
-              path,
-              expectedVersion: options.expectedVersion,
-              currentVersion: current.value.version,
-            }),
-          );
-        }
-      }
       // Remove the entry at the path the caller named: for an internal symlink that drops the
       // link and leaves its target, mirroring how `capture` writes a real file at that path.
       try {
-        await unlink(located.value.absolute);
-        return ok(undefined);
+        return await inTurn(realRoot, async () => {
+          const unchanged = await checkUnchanged(root, path, options.expectedVersion);
+          if (!unchanged.ok) return unchanged;
+          await unlink(located.value.absolute);
+          return ok(undefined);
+        });
       } catch (cause) {
         return errno(cause) === 'ENOENT'
           ? err(notFound(`No file at ${path}`, { path }))
