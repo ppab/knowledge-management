@@ -22,6 +22,8 @@ export const createFileWatcher = (options: WatcherOptions = {}): FileWatcher => 
   watch(roots, onChange) {
     const tick = options.tickMs ?? 200;
     const absoluteRoots = roots.map((r) => resolve(r));
+    // A vault may be inside another: a file is that of the innermost root above it.
+    const innermostFirst = [...absoluteRoots].sort((a, b) => b.length - a.length);
     const pending = new Map<string, FileChange>();
     let timer: NodeJS.Timeout | undefined;
 
@@ -33,7 +35,7 @@ export const createFileWatcher = (options: WatcherOptions = {}): FileWatcher => 
     };
 
     const classify = (file: string): FileChange | null => {
-      for (const root of absoluteRoots) {
+      for (const root of innermostFirst) {
         const rel = relative(root, file);
         if (rel === '' || rel.startsWith('..')) continue;
         const path = toPosix(rel);

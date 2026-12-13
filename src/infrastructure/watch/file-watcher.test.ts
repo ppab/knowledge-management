@@ -39,4 +39,24 @@ describe('file watcher', () => {
       await stop();
     }
   });
+
+  it("reports a file of a vault inside another as that vault's", async () => {
+    const inner = join(root, 'projects', 'x');
+    await mkdir(inner, { recursive: true });
+    const batches: FileChange[][] = [];
+    const stop = await createFileWatcher({ tickMs: 100 }).watch([root, inner], (c) =>
+      batches.push([...c]),
+    );
+    try {
+      await writeFile(join(inner, 'n.md'), 'n');
+      await writeFile(join(root, 'docs', 'c.md'), 'c');
+      await settle(600);
+      expect(batches.flat().sort((a, b) => a.path.localeCompare(b.path))).toEqual([
+        { root, path: 'docs/c.md' },
+        { root: inner, path: 'n.md' },
+      ]);
+    } finally {
+      await stop();
+    }
+  });
 });

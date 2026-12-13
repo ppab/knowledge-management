@@ -60,6 +60,12 @@ export interface VaultRepository {
   realRoot(root: string): Promise<string>;
   load(root: string): Promise<Result<VaultConfig, AppError>>;
   /**
+   * The vaults directly inside the one at `root`, as sorted paths relative to it: those with no
+   * other vault in between. One under a path that `exclude` matches, or under a directory whose
+   * name starts with a dot, is not looked for.
+   */
+  inner(root: string, exclude: readonly string[]): Promise<string[]>;
+  /**
    * Looks at a directory that may become a vault. Bounded in depth and in entries read, and no
    * link to a directory is followed, so it answers soon in a tree of any size. `NOT_FOUND` when
    * there is no such directory.
@@ -74,8 +80,8 @@ export interface VaultRepository {
    * Applies `changes` to the configuration file, all or none, keeping its comments and order, and
    * its formatting wherever the changed text can be replaced in place. A result that is not a valid
    * configuration is `VALIDATION`, and a file that changed while it was being edited `CONFLICT`;
-   * either leaves the file untouched. There is no lock: a write that lands between the last check
-   * and the rename is lost.
+   * either leaves the file untouched. Other `ofl` processes wait for the replacement; a program
+   * that is not `ofl` can still write between the last check and the rename, and that is lost.
    */
   update(root: string, changes: readonly ConfigChange[]): Promise<Result<ConfigUpdate, AppError>>;
 }

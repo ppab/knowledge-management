@@ -11,7 +11,7 @@ import {
 } from '../../domain/template/render.js';
 import { inclusionOf } from '../../domain/vault/glob.js';
 import { normalizeVaultPath, resolveTemplatePath } from '../../domain/vault/paths.js';
-import { globStaticPrefix } from '../../domain/vault/vault.js';
+import { globStaticPrefix, innerVaultOf } from '../../domain/vault/vault.js';
 import type { AppDeps, TemplateSource } from '../ports.js';
 import {
   prepareTemplate,
@@ -239,6 +239,16 @@ export const captureEntry = async (
         path: path.value,
         include: vault.config.include,
         exclude: vault.config.exclude,
+      }),
+    );
+  }
+
+  const inner = innerVaultOf(vault, path.value);
+  if (inner !== undefined) {
+    return err(
+      validation(`Refusing to create ${path.value}: ${inner}/ is a vault of its own`, {
+        path: path.value,
+        vault: inner,
       }),
     );
   }

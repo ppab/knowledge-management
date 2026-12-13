@@ -5,6 +5,7 @@ import type { EntryId } from '../../domain/entry/entry-id.js';
 import { err, ok, type Result } from '../../domain/result.js';
 import { applyEdits, insertAt, replaceRange } from '../../domain/text/text-edit.js';
 import { normalizeVaultPath } from '../../domain/vault/paths.js';
+import { innerVaultOf } from '../../domain/vault/vault.js';
 import type { AppDeps } from '../ports.js';
 import type { VaultHandle } from '../vault/vault.js';
 import { loadEntry } from './load-entry.js';
@@ -32,6 +33,15 @@ export const adoptEntry = async (
 ): Promise<Result<AdoptedEntry, AppError>> => {
   const path = normalizeVaultPath(input.path);
   if (!path.ok) return path;
+  const inner = innerVaultOf(vault, path.value);
+  if (inner !== undefined) {
+    return err(
+      validation(`${path.value} is in ${inner}/, a vault of its own; adopt it there`, {
+        path: path.value,
+        vault: inner,
+      }),
+    );
+  }
   const doc = await deps.entries.read(vault.root, path.value);
   if (!doc.ok) return doc;
 

@@ -181,6 +181,13 @@ export const createFakeVaultRepository = (
   },
   exists: (root) => Promise.resolve(vaults.has(root)),
   realRoot: (root) => Promise.resolve(root),
+  inner: (root) => {
+    const dirs = [...vaults.keys()]
+      .filter((r) => r.startsWith(`${root}/`))
+      .map((r) => r.slice(root.length + 1))
+      .sort();
+    return Promise.resolve(dirs.filter((d) => !dirs.some((o) => d.startsWith(`${o}/`))));
+  },
   load: (root) => {
     const failure = failures.get(root);
     if (failure) return Promise.resolve(err(failure));

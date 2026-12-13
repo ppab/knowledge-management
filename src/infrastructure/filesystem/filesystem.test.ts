@@ -107,6 +107,43 @@ describe('vault repository', () => {
   });
 });
 
+describe('vault repository — inner vaults', () => {
+  const vaults = createVaultRepository();
+  const config = defaultVaultConfig(asVaultId('V1'), 'test');
+  const make = async (...parts: string[]) => {
+    await mkdir(join(root, ...parts), { recursive: true });
+    unwrap(await vaults.create(join(root, ...parts), config));
+  };
+
+  it('finds the vaults directly inside, and not those of its own inner vaults', async () => {
+    unwrap(await vaults.create(root, config));
+    await make('projects', 'x');
+    await make('projects', 'x', 'deep', 'y');
+    await make('other');
+    await mkdir(join(root, 'plain'));
+    expect(await vaults.inner(root, config.exclude)).toEqual(['other', 'projects/x']);
+    expect(await vaults.inner(join(root, 'projects', 'x'), config.exclude)).toEqual(['deep/y']);
+    expect(await vaults.inner(join(root, 'plain'), config.exclude)).toEqual([]);
+  });
+
+  it('leaves out what is excluded, hidden, or reached by a link that leaves the vault', async () => {
+    unwrap(await vaults.create(root, config));
+    await make('archive', 'old');
+    await make('.hidden', 'h');
+    await make('node_modules', 'pkg');
+    const outside = await mkdtemp(join(tmpdir(), 'notes-outside-'));
+    try {
+      unwrap(await vaults.create(outside, config));
+      await symlink(outside, join(root, 'linked'));
+      await symlink(root, join(root, 'loop'));
+      expect(await vaults.inner(root, [...config.exclude, 'archive/**'])).toEqual([]);
+      expect(await vaults.inner(root, config.exclude)).toEqual(['archive/old']);
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('vault repository — update', () => {
   const vaults = createVaultRepository();
   const FILE = `# personal notes

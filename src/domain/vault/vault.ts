@@ -41,7 +41,16 @@ export interface OpenVault {
   /** `root` with symlinks resolved; absent when that is the same path. */
   readonly realRoot?: string;
   readonly config: VaultConfig;
+  /**
+   * The vaults directly inside this one, as paths relative to `root`. What is under them is
+   * theirs: an entry belongs to the nearest vault above it (decision 0014).
+   */
+  readonly inner?: readonly string[];
 }
+
+/** The inner vault that a path of `vault` belongs to; `undefined` when it is the vault's own. */
+export const innerVaultOf = (vault: Pick<OpenVault, 'inner'>, path: string): string | undefined =>
+  vault.inner?.find((dir) => path === dir || path.startsWith(`${dir}/`));
 
 export const defaultVaultConfig = (id: VaultId, name: string): VaultConfig => ({
   id,

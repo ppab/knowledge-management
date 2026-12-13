@@ -28,14 +28,17 @@ export interface ScopeDescription {
     readonly name?: string;
     readonly id?: string;
     readonly reason?: string;
+    /** The root of the vault this one was found inside of. */
+    readonly within?: string;
   }[];
 }
 
 export const describeScope = (scope: Scope): ScopeDescription => ({
   ...(scope.name !== undefined && { name: scope.name }),
-  members: scope.members.map((m) =>
-    m.available
+  members: scope.members.map((m) => ({
+    ...(m.available
       ? { root: m.root, available: true, name: m.vault.config.name, id: m.vault.config.id }
-      : { root: m.root, available: false, reason: m.reason },
-  ),
+      : { root: m.root, available: false, reason: m.reason }),
+    ...(m.within !== undefined && { within: m.within }),
+  })),
 });

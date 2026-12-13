@@ -3,6 +3,7 @@ import type { AnyEntry } from '../../domain/entry/entry.js';
 import { ok, type Result } from '../../domain/result.js';
 import { loadEntry } from '../entries/load-entry.js';
 import type { AppDeps, IndexedFile, EntryDocument, EntryFile, EntryIndex } from '../ports.js';
+import { innerVaultOf } from '../../domain/vault/vault.js';
 import type { VaultHandle } from '../vault/vault.js';
 
 /*
@@ -118,6 +119,7 @@ export const planRefresh = async (
     // back to a full reconciliation of the whole vault (acceptable for this slice).
     const reads = new Map<string, EntryDocument | undefined>();
     for (const path of options.paths) {
+      if (innerVaultOf(vault, path) !== undefined) continue; // an inner vault's, not ours
       const doc = await deps.entries.read(vault.root, path);
       if (doc.ok) reads.set(path, doc.value);
       else if (doc.error.code === 'NOT_FOUND') reads.set(path, undefined);
@@ -144,7 +146,10 @@ export const planRefresh = async (
     return ok({ upserts, touches, removals: removals.sort(), unchanged });
   }
 
-  const present = await deps.entries.list(vault.root, vault.config.include, vault.config.exclude);
+  // What is under an inner vault is that vault's, also when it was indexed here before.
+  const present = (
+    await deps.entries.list(vault.root, vault.config.include, vault.config.exclude)
+  ).filter((file) => innerVaultOf(vault, file.path) === undefined);
   const canonical = canonicalFiles(present);
   const seen = new Set(canonical.map((f) => f.path));
   for (const file of canonical) {

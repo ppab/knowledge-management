@@ -47,6 +47,10 @@ Properties:
   ([what this does and does not guarantee](#concurrent-writes)).
 - **Composite scopes federate.** Each vault owns its index; composite queries fan out and merge
   in the application layer. No global database.
+- **A vault may hold other vaults** ([decision 0014](./decisions/0014-nested-vaults.md)). An entry
+  belongs to the nearest vault above it, so a vault stops where an inner one begins. Opening a vault
+  finds the vaults inside it and makes them members of the scope, each with its own index. Opened
+  from within, an inner vault is the whole scope.
 - **CLI and TUI are thin.** Both call the same `application/` services. The TUI adds only a
   screen stack, a rendered↔source map for selection, and a file watcher.
 - **Revisions are explicit.** Nothing auto-commits. `snapshot` records a revision of exactly one note.

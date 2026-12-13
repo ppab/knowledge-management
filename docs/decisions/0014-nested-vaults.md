@@ -1,6 +1,6 @@
 # 0014 — Vaults inside a vault
 
-Date: 2026-12-13 · Status: accepted (not implemented)
+Date: 2026-12-13 · Status: accepted (step 1 implemented)
 
 ## Context
 
@@ -34,7 +34,8 @@ A vault with no other inside behaves as before, and the format of existing files
 
 ## Delivery
 
-1. Boundaries and discovery.
+1. **Done:** boundaries and discovery. The vaults inside a vault become members of its scope, so
+   listing, search, links and the TUI treat them as they treat any scope of several vaults.
 2. Inheritance, with `inherit: false`. Until then an inner vault needs copies of its own.
 
 ## Open
