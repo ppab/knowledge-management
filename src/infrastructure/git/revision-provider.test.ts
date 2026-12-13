@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -121,6 +121,30 @@ describe('git revision provider', () => {
       kind: 'modified',
       last: first,
     });
+  });
+
+  it('works on a vault reached through a symlink, nested or at the top level', async () => {
+    const provider = createGitRevisionProvider({ env });
+    for (const [name, dir, path] of [
+      ['top', '.', 'n.md'],
+      ['nested', 'sub', 'sub/n.md'],
+    ] as const) {
+      const target = join(base, `linked-${name}`);
+      await mkdir(join(target, dir), { recursive: true });
+      unwrap(await provider.init(target));
+      const link = join(base, `link-${name}`);
+      await symlink(join(target, dir), link);
+      await writeFile(join(link, 'n.md'), note(name));
+      expect(unwrap(await provider.status(link, 'n.md'))).toEqual({ kind: 'unrecorded' });
+      const recorded = unwrap(await provider.record(link, 'n.md', name));
+      expect(recorded).toMatchObject({ summary: name, path });
+      expect(unwrap(await provider.status(link, 'n.md'))).toEqual({
+        kind: 'clean',
+        last: recorded,
+      });
+      expect(unwrap(await provider.list(link, 'n.md'))).toEqual([recorded]);
+      expect(unwrap(await provider.read(link, recorded))).toBe(note(name));
+    }
   });
 
   it('commits only the note, leaving unrelated staged changes staged', async () => {

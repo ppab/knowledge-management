@@ -180,6 +180,7 @@ export const createFakeVaultRepository = (
     return Promise.resolve(root ?? null);
   },
   exists: (root) => Promise.resolve(vaults.has(root)),
+  realRoot: (root) => Promise.resolve(root),
   load: (root) => {
     const failure = failures.get(root);
     if (failure) return Promise.resolve(err(failure));

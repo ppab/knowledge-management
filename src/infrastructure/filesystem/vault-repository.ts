@@ -176,6 +176,8 @@ export const createVaultRepository = (): VaultRepository => ({
 
   exists: (root) => isFile(configPath(root)),
 
+  realRoot: (root) => realpath(root).catch(() => root),
+
   async load(root): Promise<Result<VaultConfig, AppError>> {
     let text: string;
     try {

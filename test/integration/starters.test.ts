@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -20,7 +20,8 @@ import { firstPartyPlugins } from '../../src/plugins/index.js';
 
 let base: string;
 beforeAll(async () => {
-  base = await mkdtemp(join(tmpdir(), 'notes-starters-'));
+  // The CLI reports its real working directory, and macOS's temporary one is behind a symlink.
+  base = await realpath(await mkdtemp(join(tmpdir(), 'notes-starters-')));
 });
 afterAll(() => rm(base, { recursive: true, force: true }));
 

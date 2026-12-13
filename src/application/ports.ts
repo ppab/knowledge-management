@@ -56,6 +56,8 @@ export interface VaultRepository {
   /** Nearest directory at or above `cwd` that contains `.ofl/config.yaml`, or `null`. */
   findNearest(cwd: string): Promise<string | null>;
   exists(root: string): Promise<boolean>;
+  /** `root` with symlinks resolved, or `root` itself when it cannot be resolved. */
+  realRoot(root: string): Promise<string>;
   load(root: string): Promise<Result<VaultConfig, AppError>>;
   /**
    * Looks at a directory that may become a vault. Bounded in depth and in entries read, and no

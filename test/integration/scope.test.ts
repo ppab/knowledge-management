@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -43,9 +43,10 @@ beforeAll(async () => {
   await mkdir(join(home, 'xdg', 'ofl'), { recursive: true });
   await mkdir(one);
   await mkdir(two);
+  await symlink(one, join(base, 'link'));
   await writeFile(
     join(home, 'xdg', 'ofl', 'config.yaml'),
-    `scopes:\n  both:\n    vaults: [${one}, ${two}]\n  broken:\n    vaults: [${one}, ${join(base, 'missing')}]\n`,
+    `scopes:\n  both:\n    vaults: [${one}, ${two}]\n  linked:\n    vaults: [${join(base, 'link')}, ${two}]\n  broken:\n    vaults: [${one}, ${join(base, 'missing')}]\n`,
   );
   expect((await ofl(one, 'init', '--name', 'one')).code).toBe(0);
   expect((await ofl(two, 'init', '--name', 'two')).code).toBe(0);
@@ -123,6 +124,17 @@ describe('scopes (M4)', () => {
       'unavailable-vault',
     );
     expect((await ofl(base, 'scope', 'list')).stdout).toMatch(/^both\s/m);
+  });
+
+  it('writes to the vault holding the cwd when the scope names it by a symlink', async () => {
+    for (const [cwd, title] of [
+      [one, 'From the real path'],
+      [join(base, 'link'), 'From the symlink'],
+    ] as const) {
+      const captured = await ofl(cwd, '--scope', 'linked', 'capture', '--title', title, '--json');
+      expect(captured.code).toBe(0);
+      expect(json<{ vault: string }>(captured).vault).toBe('one');
+    }
   });
 
   it('writes need one vault: --in, or a cwd inside exactly one member', async () => {

@@ -40,6 +40,8 @@ export const memberName = (member: ScopeMember): string =>
 const isInside = (root: string, cwd: string): boolean =>
   cwd === root || cwd.startsWith(root.endsWith('/') ? root : `${root}/`);
 
+const realRootOf = (vault: OpenVault): string => vault.realRoot ?? vault.root;
+
 export interface WriteTargetSelector {
   /** A member's name or root, as given by `--in`. */
   readonly vault?: string;
@@ -88,8 +90,9 @@ export const resolveWriteTarget = (
   if (selector.cwd !== undefined) {
     const cwd = selector.cwd;
     const containing = open
-      .filter((v) => isInside(v.root, cwd))
-      .sort((a, b) => b.root.length - a.root.length);
+      // The system reports a working directory with its symlinks resolved; `--cwd` is as written.
+      .filter((v) => isInside(v.root, cwd) || isInside(realRootOf(v), cwd))
+      .sort((a, b) => realRootOf(b).length - realRootOf(a).length);
     const [innermost] = containing;
     if (innermost) return ok(innermost);
   }

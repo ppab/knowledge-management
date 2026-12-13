@@ -46,6 +46,16 @@ describe('resolveWriteTarget (invariant 7)', () => {
     });
   });
 
+  it('finds the member holding the cwd when its root is a symlink', () => {
+    const linked = { ...vault('/link', 'x'), realRoot: '/real/deep/x' };
+    const scope: Scope = {
+      members: [open('/real/deep', 'outer'), { available: true, root: '/link', vault: linked }],
+    };
+    expect(unwrap(resolveWriteTarget(scope, { cwd: '/real/deep/x/doc' })).root).toBe('/link');
+    expect(unwrap(resolveWriteTarget(scope, { cwd: '/link/doc' })).root).toBe('/link');
+    expect(unwrap(resolveWriteTarget(scope, { cwd: '/real/deep/y' })).root).toBe('/real/deep');
+  });
+
   it('prefers the innermost member when vaults nest, and refuses duplicate names', () => {
     const nested: Scope = { members: [open('/a', 'x'), open('/a/inner', 'x')] };
     expect(unwrap(resolveWriteTarget(nested, { cwd: '/a/inner/doc' })).root).toBe('/a/inner');

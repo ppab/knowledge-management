@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -32,7 +32,8 @@ interface Listing {
 }
 
 beforeAll(async () => {
-  base = await mkdtemp(join(tmpdir(), 'notes-config-'));
+  // The CLI reports its real working directory, and macOS's temporary one is behind a symlink.
+  base = await realpath(await mkdtemp(join(tmpdir(), 'notes-config-')));
   root = join(base, 'demo');
   userFile = join(base, 'xdg', 'ofl', 'config.yaml');
   await mkdir(root);
