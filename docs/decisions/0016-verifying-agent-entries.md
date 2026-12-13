@@ -1,6 +1,6 @@
 # 0016 — Verifying what agents saved
 
-Date: 2026-12-13 · Status: accepted (not implemented) · follows
+Date: 2026-12-13 · Status: accepted (implemented in the CLI) · follows
 [0012](./0012-agents-and-attribution.md), [0013](./0013-agent-access-to-vaults.md),
 [0014](./0014-nested-vaults.md)
 
@@ -82,8 +82,11 @@ its revision as one step, are separate follow-ups.
 
 - **Accepting a pending change.** Proposed: it also verifies that version, since the person has just
   read what was saved.
-- **Names.** Proposed: `agents.verify` in the configuration, `verified` in the frontmatter, and
-  `ofl verify <id>` to verify an entry, with a key for it in the TUI.
+- **The TUI.** A view of the unverified entries and a key to verify one. The names are settled:
+  `agents.verify` in the configuration, `verified` in the frontmatter, `ofl verify <id>` and
+  `ofl list --unverified`.
+- **Who verified.** The revision says that the entry was verified, not by whom, until a person has a
+  name ([0012](./0012-agents-and-attribution.md)).
 - **A policy that inner vaults cannot loosen.** Not needed now. If shared vaults need to enforce
   verification, an inner vault could be limited to a stricter policy than the outer one, as with the
   limits of 0013.

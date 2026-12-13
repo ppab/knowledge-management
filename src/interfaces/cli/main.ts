@@ -1,5 +1,10 @@
 import { CommanderError } from 'commander';
+import { readFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline/promises';
+import { guardAgent } from '../../application/agents/guard.js';
+import { isActorName } from '../../domain/agents/permissions.js';
+import { unavailable, type AppError } from '../../domain/errors.js';
+import { err, ok, type Result } from '../../domain/result.js';
 import { createDeps, createInterfaceDeps } from '../../infrastructure/deps.js';
 import { firstPartyPlugins } from '../../plugins/index.js';
 import { runTui } from '../tui/tui.js';
@@ -11,8 +16,36 @@ import { buildProgram } from './program.js';
  * Composition root. This is the one place that knows every adapter and both interfaces; the
  * TUI is only offered when there is a terminal to draw on.
  */
-const deps = createDeps();
+const real = createDeps();
 const { editor, watcher } = createInterfaceDeps();
+
+// A caller that names itself is an agent, and reaches the vaults only through the guard.
+const actorName = process.env.OFL_ACTOR?.trim();
+if (actorName !== undefined && actorName !== '' && !isActorName(actorName)) {
+  process.stderr.write(
+    'error: OFL_ACTOR must be a short name of letters, digits and . @ + - _, such as claude-code\n',
+  );
+  process.exit(EXIT_CODES.USAGE);
+}
+const agent =
+  actorName === undefined || actorName === ''
+    ? undefined
+    : guardAgent(real, { kind: 'agent', name: actorName }, process.cwd());
+const deps = agent?.deps ?? real;
+const sessionVault = process.env.OFL_VAULT?.trim();
+
+const readText = async (file: string): Promise<Result<string, AppError>> => {
+  try {
+    if (file !== '-') return ok(await readFile(file, 'utf8'));
+    process.stdin.setEncoding('utf8');
+    let text = '';
+    for await (const chunk of process.stdin) text += String(chunk);
+    return ok(text);
+  } catch (cause) {
+    const from = file === '-' ? 'standard input' : file;
+    return err(unavailable(`Cannot read ${from}`, { cause: String(cause) }));
+  }
+};
 
 const tui: TuiLauncher = (launch) =>
   runTui({
@@ -51,6 +84,9 @@ const io: CliIo = {
   errOut: (text) => {
     process.stderr.write(text + '\n');
   },
+  readText,
+  ...(agent !== undefined && { agent }),
+  ...(sessionVault !== undefined && sessionVault !== '' && { sessionVault }),
   ...(interactive && { tui, ask }),
 };
 

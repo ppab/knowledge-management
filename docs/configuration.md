@@ -15,18 +15,20 @@ reporting the file, the offending `path` and message rather than crashing.
 
 ## 1. Vault configuration — `.ofl/config.yaml`
 
-| Key               | Type                     | Required | Default              | Notes                                         |
-| ----------------- | ------------------------ | -------- | -------------------- | --------------------------------------------- |
-| `vault.id`        | string                   | yes      | —                    | permanent identity; never edited by hand      |
-| `vault.name`      | string                   | yes      | —                    | display name                                  |
-| `entries.include` | string[] (globs)         | no       | `['**/*.md']`        | at least one entry                            |
-| `entries.exclude` | string[] (globs)         | no       | `[]`                 |                                               |
-| `identity`        | union (below)            | no       | `{ strategy: ulid }` | how new note ids are minted                   |
-| `editor`          | string                   | no       | —                    | overrides `$EDITOR` for the editor handoff    |
-| `snapshot.push`   | boolean                  | no       | `false`              | a snapshot also pushes the branch (below)     |
-| `plugins`         | map `name → settings`    | no       | —                    | which plugins are enabled, and their settings |
-| `publications`    | map `name → publication` | no       | —                    | publish targets (below)                       |
-| `inherit`         | boolean                  | no       | `true`               | `false`: take nothing from an outer vault     |
+| Key                 | Type                     | Required | Default              | Notes                                         |
+| ------------------- | ------------------------ | -------- | -------------------- | --------------------------------------------- |
+| `vault.id`          | string                   | yes      | —                    | permanent identity; never edited by hand      |
+| `vault.name`        | string                   | yes      | —                    | display name                                  |
+| `vault.description` | string                   | no       | —                    | what the vault is for; agents choose by it    |
+| `agents`            | map (below)              | no       | —                    | limits on agents, and when to verify          |
+| `entries.include`   | string[] (globs)         | no       | `['**/*.md']`        | at least one entry                            |
+| `entries.exclude`   | string[] (globs)         | no       | `[]`                 |                                               |
+| `identity`          | union (below)            | no       | `{ strategy: ulid }` | how new note ids are minted                   |
+| `editor`            | string                   | no       | —                    | overrides `$EDITOR` for the editor handoff    |
+| `snapshot.push`     | boolean                  | no       | `false`              | a snapshot also pushes the branch (below)     |
+| `plugins`           | map `name → settings`    | no       | —                    | which plugins are enabled, and their settings |
+| `publications`      | map `name → publication` | no       | —                    | publish targets (below)                       |
+| `inherit`           | boolean                  | no       | `true`               | `false`: take nothing from an outer vault     |
 
 ### Creating a vault
 
@@ -93,6 +95,8 @@ vault from the one above it:
 | Part                               | Inherited as                                                                                  |
 | ---------------------------------- | --------------------------------------------------------------------------------------------- |
 | `identity`, `editor`, `snapshot`   | the whole section, unless the inner file has that section                                     |
+| `agents.verify`                    | the policy, unless the inner file sets one                                                    |
+| the limits under `agents`          | always, and only stricter: `inherit: false` does not lift them                                |
 | `plugins`                          | each plugin with its settings, unless the inner file names it                                 |
 | templates and snippets             | each file, unless the inner vault has one of that name                                        |
 | `vault`, `entries`, `publications` | never: they say what this vault is, which files are its entries, and where they are published |
@@ -116,6 +120,19 @@ plugins:
   back to the inherited value.
 - If the outer vault's configuration does not load, neither does the inner one, and the error names
   the outer file.
+
+### `agents`
+
+```yaml
+agents:
+  delete: deny # a limit: read | create | edit | delete | publish, each allow | review | deny
+  verify: always # always | on-creation | never
+```
+
+The actions are limits on what the person's own configuration [grants an agent](./agents.md): the
+stricter of the two applies, and a vault that says `allow` grants nothing. The limits of an outer
+vault hold in the vaults inside it, even with `inherit: false`. `verify` says when an entry an agent
+saved is unverified until a person verifies it; it is inherited like any other setting.
 
 ### `identity`
 
@@ -313,6 +330,20 @@ scopes:
 ```
 
 Default `{}` (no named scopes).
+
+### `agents`
+
+What agents may do, by the root of a vault. See [agents.md](./agents.md).
+
+```yaml
+agents:
+  vaults:
+    ~/notes/work: { read: allow, create: allow, edit: allow }
+    ~/notes/team: { read: allow }
+```
+
+With the section an agent reaches only what it lists. Without it, only the vault around the directory
+it was started in. It is edited in the file: `ofl config` does not change the user configuration yet.
 
 ### `tui` (proposed — not yet implemented)
 

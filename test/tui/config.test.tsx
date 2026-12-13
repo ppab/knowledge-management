@@ -99,7 +99,7 @@ describe('config screen', () => {
     await term.waitFor('Display name of the vault');
     await term.press('j');
     await term.waitFor('Permanent identity of the vault');
-    await term.press('j', 'j', 'j'); // over the Entries heading
+    await term.press('j', 'j', 'j', 'j'); // over the Entries heading
     expect(current(term.frame())).toContain('include');
     await term.press('k');
     expect(current(term.frame())).toContain('inherit');
@@ -261,7 +261,7 @@ describe('reload', () => {
 describe('a configuration that does not load', () => {
   it('keeps the last valid one and shows the issues until the file is fixed', async () => {
     const h = editable({ plugins: [todosPlugin] });
-    term = h.start(onConfig());
+    term = h.start(onConfig(), { rows: 30 });
     await term.waitFor('Config · monitor');
     h.edit((f) => {
       rename('broken')(f);
@@ -290,7 +290,7 @@ describe('a configuration that does not load', () => {
 
   it('treats a registry that cannot be built the same way', async () => {
     const h = editable({ plugins: [todosPlugin] });
-    term = h.start(onConfig());
+    term = h.start(onConfig(), { rows: 30 });
     await term.waitFor('Config · monitor');
     h.edit((f) => {
       f.vaults.set('/vault', { ...f.vaults.get('/vault')!, plugins: { nope: {} } });

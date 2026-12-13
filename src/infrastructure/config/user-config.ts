@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { unavailable, validation, type AppError } from '../../domain/errors.js';
 import { err, ok, type Result } from '../../domain/result.js';
 import type { UserConfig, UserConfigRepository } from '../../application/ports.js';
+import { agentRulesSchema, toAgentRules } from './vault-config.js';
 
 /*
  * `$XDG_CONFIG_HOME/ofl/config.yaml` (default `~/.config/ofl/config.yaml`):
@@ -14,6 +15,10 @@ import type { UserConfig, UserConfigRepository } from '../../application/ports.j
  *     work:
  *       vaults: [~/vaults/work, ~/vaults/team]
  *
+ *   agents:                       # what agents may do, per vault (decision 0013)
+ *     vaults:
+ *       ~/vaults/work: { read: allow, create: allow, edit: allow }
+ *
  * Vault paths may be absolute, `~`-relative, or relative to the config file's directory.
  */
 
@@ -21,6 +26,9 @@ const schema = z.object({
   scopes: z
     .record(z.string().min(1), z.object({ vaults: z.array(z.string().min(1)).min(1) }))
     .default({}),
+  agents: z
+    .strictObject({ vaults: z.record(z.string().min(1), agentRulesSchema.nullable()).default({}) })
+    .optional(),
 });
 
 const errno = (cause: unknown): string | undefined =>
@@ -52,7 +60,20 @@ export const parseUserConfig = (
       { vaults: scope.vaults.map(expand) },
     ]),
   );
-  return ok({ scopes });
+  const { agents } = parsed.data;
+  return ok({
+    scopes,
+    ...(agents !== undefined && {
+      agents: {
+        vaults: Object.fromEntries(
+          Object.entries(agents.vaults).map(([path, rules]) => [
+            expand(path),
+            toAgentRules(rules ?? {}),
+          ]),
+        ),
+      },
+    }),
+  });
 };
 
 export const createUserConfigRepository = (

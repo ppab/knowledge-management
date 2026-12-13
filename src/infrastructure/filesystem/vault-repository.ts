@@ -186,25 +186,29 @@ const effectiveConfig = async (
     err({ ...error, details: { ...error.details, file } });
   const own = parseVaultConfig(data);
   if (!own.ok) return failed(own.error);
-  const outerRoot = own.value.inherit === false ? null : await vaultAbove(root);
-  if (outerRoot === null) return ok({ config: own.value, data });
+  const alone = ok({ config: own.value, data });
+  const inherits = own.value.inherit !== false;
+  const outerRoot = await vaultAbove(root);
+  if (outerRoot === null) return alone;
   const outer = await readConfig(outerRoot);
   if (!outer.ok) {
+    // One that stands alone does not need the outer vault to load; its limits are then not known.
+    if (!inherits) return alone;
     const { error } = outer;
     return err({
       ...error,
       message: `Cannot inherit from the vault at ${outerRoot}: ${error.message}`,
     });
   }
-  if (!(await isFoundFrom(outerRoot, root, outer.value.config.exclude))) {
-    return ok({ config: own.value, data });
-  }
-  const merged = inheritConfig(data, outer.value.data);
+  if (!(await isFoundFrom(outerRoot, root, outer.value.config.exclude))) return alone;
+  const merged = inheritConfig(data, outer.value.data, inherits);
   const config = parseVaultConfig(merged.data);
   if (!config.ok) return failed(config.error);
   const { keys, plugins } = merged;
   return ok({
-    config: { ...config.value, inherited: { from: outerRoot, keys, plugins } },
+    config: inherits
+      ? { ...config.value, inherited: { from: outerRoot, keys, plugins } }
+      : config.value,
     data: merged.data,
   });
 };

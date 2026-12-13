@@ -170,5 +170,6 @@ four executables, and attaches them to a release with generated notes. Only `v*`
 
 - `docs/architecture.md`: layers, domain model, ports, TUI and CLI contracts.
 - `docs/plugins.md`: writing a plugin (panels, commands, fields, chords).
+- `docs/agents.md`: how an agent identifies itself, what it may do, and how its entries are verified.
 - `docs/decisions/`: architecture decision records.
 - `docs/plan.md`: milestones and their status.

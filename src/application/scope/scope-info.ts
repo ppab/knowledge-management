@@ -27,6 +27,8 @@ export interface ScopeDescription {
     readonly available: boolean;
     readonly name?: string;
     readonly id?: string;
+    /** What the vault is for, from its configuration. */
+    readonly description?: string;
     readonly reason?: string;
     /** The root of the vault this one was found inside of. */
     readonly within?: string;
@@ -37,7 +39,15 @@ export const describeScope = (scope: Scope): ScopeDescription => ({
   ...(scope.name !== undefined && { name: scope.name }),
   members: scope.members.map((m) => ({
     ...(m.available
-      ? { root: m.root, available: true, name: m.vault.config.name, id: m.vault.config.id }
+      ? {
+          root: m.root,
+          available: true,
+          name: m.vault.config.name,
+          id: m.vault.config.id,
+          ...(m.vault.config.description !== undefined && {
+            description: m.vault.config.description,
+          }),
+        }
       : { root: m.root, available: false, reason: m.reason }),
     ...(m.within !== undefined && { within: m.within }),
   })),

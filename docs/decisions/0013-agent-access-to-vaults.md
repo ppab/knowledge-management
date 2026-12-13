@@ -1,6 +1,6 @@
 # 0013 — Which vaults an agent reaches, and what it may do there
 
-Date: 2026-12-13 · Status: accepted (not implemented) · follows
+Date: 2026-12-13 · Status: accepted (implemented as `allow` and `deny`; `review` is refused until it can be held) · follows
 [0011](./0011-concurrent-instances.md), [0012](./0012-agents-and-attribution.md)
 
 ## Context
@@ -92,8 +92,20 @@ its folder blocked in the agent's own permissions.
   setup guide of the skill has to cover that.
 - **Deliberately deferred:** rules per agent and per folder within a vault.
 
+## As implemented
+
+- **The rules are enforced at the ports,** not in each command: a caller that says it is an agent gets
+  every port that reaches a vault wrapped with the check. A command added later is covered with no
+  check of its own. See [agents.md](../agents.md).
+- **A session or a skill sets its vault with `OFL_VAULT`,** a path or the name of a listed vault.
+- **Keeping vaults apart.** With `OFL_VAULT` set, or inside a vault, the scope is that vault. Outside
+  every vault it is all the vaults listed for agents, and a write there must name one.
+- **A vault inside a listed one** has the rules of the nearest listed path above it.
+- **`ofl init` is allowed.** Making a vault changes no existing configuration and grants nothing.
+- **Under the built-in rules the working directory is the one the process started in,** not `--cwd`,
+  which could name any vault.
+
 ## Open
 
-- **How a session or a skill sets its vault.** Proposed: `OFL_VAULT`.
-- **Keeping vaults apart.** Proposed: a search covers only the session's vault when one is set, and all
-  readable vaults only when asked to.
+- **`review`:** where pending changes are stored and how they are accepted
+  ([0012](./0012-agents-and-attribution.md)).

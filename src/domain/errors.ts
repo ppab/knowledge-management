@@ -3,7 +3,15 @@
  * (CLI) or messages (TUI); `details` carries structured context for `--json` consumers.
  */
 export type ErrorCode =
-  'NOT_FOUND' | 'AMBIGUOUS' | 'CONFLICT' | 'VALIDATION' | 'UNAVAILABLE' | 'USAGE' | 'INTERNAL';
+  | 'NOT_FOUND'
+  | 'AMBIGUOUS'
+  | 'CONFLICT'
+  | 'VALIDATION'
+  | 'UNAVAILABLE'
+  | 'USAGE'
+  /** An agent asked for what it may not do (decision 0013). Retrying does not help. */
+  | 'FORBIDDEN'
+  | 'INTERNAL';
 
 export interface AppError {
   readonly code: ErrorCode;

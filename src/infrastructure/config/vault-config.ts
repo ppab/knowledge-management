@@ -1,4 +1,10 @@
 import { z } from 'zod';
+import {
+  PERMISSIONS,
+  strictestRules,
+  VERIFY_POLICIES,
+  type AgentRules,
+} from '../../domain/agents/permissions.js';
 import { validation, type AppError } from '../../domain/errors.js';
 import { validateIdentityConfig } from '../../domain/identity/identity.js';
 import { err, ok, type Result } from '../../domain/result.js';
@@ -37,9 +43,33 @@ const publicationSchema = z.object({
     ),
 });
 
+const permission = z.enum(PERMISSIONS);
+/** Reading and publishing are done or not: nothing of them can wait for review. */
+const unreviewable = permission.refine((value) => value !== 'review', {
+  message: 'must be allow or deny: only create, edit and delete can require review',
+});
+
+/** What an agent may do, per action; the same shape grants in the user's file and limits here. */
+export const agentRulesSchema = z.strictObject({
+  read: unreviewable.optional(),
+  create: permission.optional(),
+  edit: permission.optional(),
+  delete: permission.optional(),
+  publish: unreviewable.optional(),
+});
+
+/** The rules a file sets, without the actions it leaves out. */
+export const toAgentRules = (raw: z.output<typeof agentRulesSchema>): AgentRules =>
+  Object.fromEntries(Object.entries(raw).filter(([, value]) => value !== undefined));
+
 /** On-disk shape of `.ofl/config.yaml`. */
 const schema = z.object({
-  vault: z.object({ id: z.string().min(1), name: z.string().min(1) }),
+  vault: z.object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    description: z.string().min(1).optional(),
+  }),
+  agents: agentRulesSchema.extend({ verify: z.enum(VERIFY_POLICIES).optional() }).optional(),
   entries: z
     .object({
       include: z.array(z.string().min(1)).min(1).default(['**/*.md']),
@@ -98,18 +128,26 @@ export const parseVaultConfig = (data: unknown): Result<VaultConfig, AppError> =
     );
   }
   const { vault, entries, editor, snapshot, publications, inherit } = parsed.data;
+  const { verify, ...rules } = parsed.data.agents ?? {};
+  const limits = toAgentRules(rules);
+  const agents = {
+    ...(Object.keys(limits).length > 0 && { limits }),
+    ...(verify !== undefined && { verify }),
+  };
   // `false` turns off a plugin of the outer vault; in a vault that has none above, it is just off.
   const enabled = Object.entries(parsed.data.plugins ?? {}).filter(([, s]) => s !== false);
   const plugins = parsed.data.plugins === undefined ? undefined : Object.fromEntries(enabled);
   return ok({
     id: asVaultId(vault.id),
     name: vault.name,
+    ...(vault.description !== undefined && { description: vault.description }),
     include: entries.include,
     exclude: entries.exclude,
     identity: parsed.data.identity,
     ...(editor !== undefined && { editor }),
     ...(snapshot !== undefined && { snapshot }),
     ...(inherit === false && { inherit }),
+    ...(Object.keys(agents).length > 0 && { agents }),
     ...(plugins !== undefined && {
       plugins: Object.fromEntries(
         Object.entries(plugins).map(([name, settings]) => [name, settings ?? {}]),
@@ -143,19 +181,36 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * YAML, `outer` being the outer vault's own result of this. A section the inner file sets is its
  * own, whole; each plugin is one such part, and `false` turns one of the outer vault off. The name
  * and id, which files are entries, and the publications are never taken.
+ *
+ * With `inherits` off only the outer vault's limits on agents come down, which nothing turns off:
+ * for each action the stricter of the two applies (decision 0013).
  */
 export const inheritConfig = (
   own: unknown,
   outer: unknown,
+  inherits = true,
 ): { readonly data: unknown; readonly keys: string[]; readonly plugins: string[] } => {
   if (!isRecord(own) || !isRecord(outer)) return { data: own, keys: [], plugins: [] };
   const data: Record<string, unknown> = { ...own };
   const keys: string[] = [];
+
+  const { verify: outerVerify, ...outerLimits } = isRecord(outer.agents) ? outer.agents : {};
+  const { verify: ownVerify, ...ownLimits } = isRecord(own.agents) ? own.agents : {};
+  const takesVerify = inherits && ownVerify === undefined && outerVerify !== undefined;
+  const agents = {
+    ...strictestRules(outerLimits, ownLimits),
+    ...(ownVerify !== undefined && { verify: ownVerify }),
+    ...(takesVerify && { verify: outerVerify }),
+  };
+  if (Object.keys(agents).length > 0) data.agents = agents;
+  if (!inherits) return { data, keys: [], plugins: [] };
+
   for (const section of INHERITED_SECTIONS) {
     if (own[section] !== undefined || outer[section] === undefined) continue;
     data[section] = outer[section];
     keys.push(section);
   }
+  if (takesVerify) keys.push('agents.verify');
   const above = Object.entries(isRecord(outer.plugins) ? outer.plugins : {}).filter(
     ([, settings]) => settings !== false,
   );
@@ -169,7 +224,17 @@ export const inheritConfig = (
 };
 
 export const toVaultConfigFile = (config: VaultConfig): VaultConfigFile => ({
-  vault: { id: config.id, name: config.name },
+  vault: {
+    id: config.id,
+    name: config.name,
+    ...(config.description !== undefined && { description: config.description }),
+  },
+  ...(config.agents !== undefined && {
+    agents: {
+      ...config.agents.limits,
+      ...(config.agents.verify !== undefined && { verify: config.agents.verify }),
+    },
+  }),
   entries: { include: [...config.include], exclude: [...config.exclude] },
   identity: config.identity,
   ...(config.editor !== undefined && { editor: config.editor }),

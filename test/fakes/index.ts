@@ -13,6 +13,7 @@ import type {
 } from '../../src/application/ports.js';
 import { builtinStarterSource } from '../../src/application/templates/starters.js';
 import type { VaultHandle } from '../../src/application/vault/vault.js';
+import type { AgentRules } from '../../src/domain/agents/permissions.js';
 import {
   appError,
   conflict,
@@ -470,7 +471,11 @@ export interface Fixture {
   vaults: Map<string, VaultConfig>;
   /** What `survey` finds in a directory; one that is not here is empty. */
   surveys: Map<string, DirectorySurvey>;
-  userConfig: { scopes: Record<string, { vaults: string[] }> };
+  userConfig: {
+    scopes: Record<string, { vaults: string[] }>;
+    /** What agents may do, by vault root; absent for the built-in rules. */
+    agents?: { vaults: Record<string, AgentRules> };
+  };
   /** Set an entry to make that configuration fail to load; delete it to repair the file. */
   configFailures: FakeConfigFailures;
   /** How many times the user config directory was asked for. */

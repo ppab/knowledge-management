@@ -1,3 +1,4 @@
+import type { Actor, AgentAction, AgentRules } from '../domain/agents/permissions.js';
 import type { AppError } from '../domain/errors.js';
 import type { UniqueSource } from '../domain/identity/identity.js';
 import type { Heading, AnyEntry } from '../domain/entry/entry.js';
@@ -119,6 +120,13 @@ export interface DeleteOptions {
   readonly expectedVersion?: string;
 }
 
+/** What a write stored. */
+export interface Written {
+  readonly version: string;
+  /** The text stored, when it is not the text given: an agent's entry is marked unverified. */
+  readonly source?: string;
+}
+
 export interface EntryStore {
   list(root: string, include: readonly string[], exclude: readonly string[]): Promise<EntryFile[]>;
   read(root: string, path: string): Promise<Result<EntryDocument, AppError>>;
@@ -127,7 +135,7 @@ export interface EntryStore {
     path: string,
     source: string,
     options?: WriteOptions,
-  ): Promise<Result<{ version: string }, AppError>>;
+  ): Promise<Result<Written, AppError>>;
   /** Removes the file at `path`; `NOT_FOUND` when it is already gone. */
   delete(root: string, path: string, options?: DeleteOptions): Promise<Result<void, AppError>>;
 }
@@ -367,6 +375,11 @@ export interface ScopeDefinition {
 
 export interface UserConfig {
   readonly scopes: Readonly<Record<string, ScopeDefinition>>;
+  /**
+   * What agents may do, by the root of a vault (decision 0013). With the section an agent reaches
+   * only what it lists; without it, only the vault around the working directory.
+   */
+  readonly agents?: { readonly vaults: Readonly<Record<string, AgentRules>> };
 }
 
 export interface UserConfigRepository {
@@ -381,7 +394,20 @@ export interface UserConfigRepository {
   ensureDir(): Promise<Result<void, AppError>>;
 }
 
+/**
+ * Set when the caller is an agent (decision 0013). The ports check what they can see for
+ * themselves; a use case asks here for what no port can tell, such as where a publication's
+ * files come from.
+ */
+export interface AgentPort {
+  readonly actor: Actor;
+  /** `FORBIDDEN` unless the agent may do `action` in the vault at `root`. */
+  authorize(root: string, action: AgentAction): Promise<Result<void, AppError>>;
+}
+
 export interface AppDeps {
+  /** Absent when a person is the caller. */
+  readonly agent?: AgentPort;
   readonly clock: Clock;
   readonly unique: UniqueSource;
   readonly vaults: VaultRepository;

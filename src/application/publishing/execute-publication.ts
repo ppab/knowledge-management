@@ -58,6 +58,13 @@ export const executePublication = async (
     updateFrontmatter: (yaml, update) => deps.frontmatter.update(yaml, update),
   };
   const openedByName = new Map(session.opened.map((o) => [o.vault.config.name, o]));
+  // An agent publishes only from vaults it may publish from; no port sees where a file comes from.
+  const sources = new Set([resolved.vault.config.name, ...plan.entries.map((e) => e.vault)]);
+  for (const name of sources) {
+    const root = openedByName.get(name)?.vault.root;
+    const allowed = root === undefined ? undefined : await deps.agent?.authorize(root, 'publish');
+    if (allowed && !allowed.ok) return allowed;
+  }
 
   const files: { path: string; content: string }[] = [];
   for (const entry of plan.entries) {

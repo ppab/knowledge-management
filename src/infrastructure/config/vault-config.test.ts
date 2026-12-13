@@ -1,7 +1,7 @@
 import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
 import { unwrap } from '../../domain/result.js';
-import { parseVaultConfig, toVaultConfigFile } from './vault-config.js';
+import { inheritConfig, parseVaultConfig, toVaultConfigFile } from './vault-config.js';
 
 describe('vault config plugins key', () => {
   it('is absent by default and round-trips when set', () => {
@@ -114,5 +114,65 @@ describe('vault config identity key', () => {
       ok: false,
       error: { code: 'VALIDATION', details: { issues: [{ path: 'identity.format' }] } },
     });
+  });
+});
+
+describe('vault config agents key', () => {
+  const parse = (extra: Record<string, unknown>) =>
+    parseVaultConfig({ vault: { id: 'V', name: 'v' }, ...extra });
+
+  it('holds the limits and the verification policy, and round-trips', () => {
+    expect(unwrap(parse({}))).not.toHaveProperty('agents');
+    const config = unwrap(
+      parse({
+        vault: { id: 'V', name: 'v', description: 'Work notes' },
+        agents: { delete: 'deny', edit: 'review', verify: 'on-creation' },
+      }),
+    );
+    expect(config).toMatchObject({
+      description: 'Work notes',
+      agents: { limits: { delete: 'deny', edit: 'review' }, verify: 'on-creation' },
+    });
+    expect(unwrap(parseVaultConfig(toVaultConfigFile(config)))).toEqual(config);
+    expect(unwrap(parse({ agents: { verify: 'never' } })).agents).toEqual({ verify: 'never' });
+  });
+
+  it('refuses a value or an action there is none of', () => {
+    for (const agents of [
+      { verify: 'sometimes' },
+      { read: 'review' },
+      { edit: 'maybe' },
+      { save: 'deny' },
+    ]) {
+      expect(parse({ agents })).toMatchObject({ ok: false, error: { code: 'VALIDATION' } });
+    }
+  });
+});
+
+describe('inheritConfig — agents', () => {
+  const outer = { agents: { delete: 'deny', edit: 'review', verify: 'never' } };
+
+  it('takes the policy unless the inner vault has one, and the stricter of each limit', () => {
+    const taken = inheritConfig({ agents: { edit: 'allow', create: 'deny' } }, outer);
+    expect(taken.data).toEqual({
+      agents: { create: 'deny', edit: 'review', delete: 'deny', verify: 'never' },
+    });
+    expect(taken.keys).toEqual(['agents.verify']);
+    const own = inheritConfig({ agents: { verify: 'always' } }, outer);
+    expect(own.data).toMatchObject({ agents: { verify: 'always', delete: 'deny' } });
+    expect(own.keys).toEqual([]);
+  });
+
+  it('keeps the limits of the outer vault under inherit: false, and nothing else', () => {
+    const alone = inheritConfig(
+      { inherit: false, agents: { delete: 'allow' } },
+      { ...outer, editor: 'vi' },
+      false,
+    );
+    expect(alone.data).toEqual({
+      inherit: false,
+      agents: { edit: 'review', delete: 'deny' },
+    });
+    expect(alone.keys).toEqual([]);
   });
 });
