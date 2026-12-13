@@ -16,6 +16,7 @@ import { conflict, notFound, unavailable, validation, type AppError } from '../.
 import { err, ok, type Result } from '../../domain/result.js';
 import { VAULT_DIR } from '../../domain/vault/vault.js';
 import type { EntryDocument, EntryFile, EntryStore } from '../../application/ports.js';
+import { withVaultLock } from '../lock/vault-lock.js';
 
 export const contentVersion = (source: string): string =>
   createHash('sha256').update(source).digest('hex');
@@ -130,10 +131,16 @@ const turns = new Map<string, Promise<void>>();
  * Runs `step` after those already queued for the vault. A writer compares the version and replaces
  * or removes the file in one turn, so of two that read the same version the second one sees what the
  * first one did. The turn is the vault's, not the path's: two paths can lead to one file through a
- * symlink. It only orders the writers of this process (docs/architecture.md §4).
+ * symlink. The queue orders the writers of this process, and the vault's lock those of other `ofl`
+ * processes (docs/architecture.md §4).
  */
-const inTurn = <T>(realRoot: string, step: () => Promise<T>): Promise<T> => {
-  const result = (turns.get(realRoot) ?? Promise.resolve()).then(step);
+const inTurn = <T>(
+  realRoot: string,
+  step: () => Promise<Result<T, AppError>>,
+): Promise<Result<T, AppError>> => {
+  const result = (turns.get(realRoot) ?? Promise.resolve()).then(() =>
+    withVaultLock(realRoot, step),
+  );
   const settled = result.then(
     () => undefined,
     () => undefined,

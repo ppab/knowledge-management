@@ -299,14 +299,19 @@ What `EntryStore` guarantees when an entry changes while something else writes i
 - **A stale write or delete is refused.** With `expectedVersion`, the file is read again after staging,
   immediately before it is replaced or removed. A change is a `CONFLICT`, and so is a deletion: the file
   is not brought back.
-- **Writers in one process take turns** for that comparison and the replacement, one at a time per
-  vault. Of several with the same version one succeeds, also when they reach the file by different paths
-  through a symlink.
+- **Writers take turns** for that comparison and the replacement, one at a time per vault. Of several
+  with the same version one succeeds, also when they reach the file by different paths through a
+  symlink. Within a process the turns are a queue. Between `ofl` processes they are a lock: a write
+  transaction on `.ofl/cache/lock.sqlite`, a database that holds nothing. The operating system releases
+  it when its process dies, so no stale lock is left behind. A change of `.ofl/config.yaml` takes the
+  same lock.
+- **Nothing is locked while an entry is open.** The lock is held for the last step only. A process that
+  cannot get it within five seconds answers `UNAVAILABLE` and has changed nothing.
 
-What it does not guarantee: between the comparison and the replacement there is still a moment in which
-**another process** can write, and that write is lost. That is so for an editor, and for a second `ofl`,
-since the turns are not shared between processes. The comparison and the rename are two steps, and no
-portable file operation makes them one.
+What it does not guarantee: an editor, or any program that is not `ofl`, does not take the lock. Between
+the comparison and the replacement there is still a moment in which it can write, and that write is
+lost. The comparison and the rename are two steps, and no portable file operation makes them one. On a
+network file system the lock is only as reliable as that system's file locking.
 
 ### TUI rendered↔source map
 

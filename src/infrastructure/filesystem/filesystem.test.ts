@@ -122,9 +122,9 @@ plugins:
 `;
   let file: string;
   const text = () => readFile(file, 'utf8');
-  /** What is in the directory of the configuration besides the file: no temporary is left. */
+  /** What is in the directory of the configuration besides the file and the lock's: no temporary is left. */
   const others = async (dir = join(root, '.ofl')) =>
-    (await readdir(dir)).filter((name) => name !== 'config.yaml');
+    (await readdir(dir)).filter((name) => name !== 'config.yaml' && name !== 'cache');
 
   beforeEach(async () => {
     await mkdir(join(root, '.ofl'));

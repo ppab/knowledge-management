@@ -32,6 +32,7 @@ import {
 import type { ConfigChange, VaultRepository } from '../../application/ports.js';
 import { parseAstroTheme } from '../config/astro-theme-file.js';
 import { parseVaultConfig, toVaultConfigFile } from '../config/vault-config.js';
+import { withVaultLock } from '../lock/vault-lock.js';
 import { surveyDirectory } from './survey.js';
 import { editYaml, type YamlEdit } from '../yaml/edit-yaml.js';
 
@@ -243,7 +244,10 @@ export const createVaultRepository = (): VaultRepository => ({
         return err({ ...config.error, details: { ...config.error.details, file } });
       }
       if (!next.ok || next.value === text) return ok({ config: config.value, written: false });
-      const replaced = await replaceFile(file, text, next.value);
+      // The same lock as for entries, so two `ofl` processes cannot both replace the file.
+      const replaced = await withVaultLock(await realpath(root), () =>
+        replaceFile(file, text, next.value),
+      );
       return replaced.ok ? ok({ config: config.value, written: true }) : replaced;
     } catch (cause) {
       return err(unavailable(`Cannot update ${file}`, { cause: String(cause) }));
