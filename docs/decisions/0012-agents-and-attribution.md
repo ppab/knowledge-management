@@ -64,12 +64,14 @@ system account.
 
 ## Delivery
 
-After the two steps of [0011](./0011-concurrent-instances.md):
+After the two steps of [0011](./0011-concurrent-instances.md) and the first of
+[0014](./0014-nested-vaults.md):
 
 1. Attribution and `user.name`.
 2. Writing from the CLI, with the permissions of [0013](./0013-agent-access-to-vaults.md) as `allow`
    and `deny`.
-3. A skill file that teaches an agent to read, write and handle `CONFLICT`.
+3. Templates that guide ([0015](./0015-templates-that-guide.md)) and a skill file that teaches an agent
+   to read, write and handle `CONFLICT`.
 4. `review`: holding a change until a person accepts it.
 5. The MCP server.
 

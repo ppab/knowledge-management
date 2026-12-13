@@ -45,9 +45,25 @@ agents:
 - **What is not listed is denied,** whether a vault or an action.
 - **A vault may set limits of its own** in `.ofl/config.yaml`, with the same actions and values. The
   stricter of the two applies, so a person's configuration cannot loosen the rule of a shared vault.
-- **Without an `agents` section** an agent reaches only the vault that contains the working directory.
+- **Without an `agents` section** an agent reaches only the vault that contains the working directory. It
+  may `read`, `create` and `edit` there, but not `delete` or `publish`. In a vault without history it may
+  not `edit` either, since nothing could be undone. An `agents` section replaces these defaults.
 - **`ofl`'s own configuration is never changed by an agent,** so it cannot grant itself access.
 - A held change is reported as waiting for review, not as saved.
+
+### Where an agent writes
+
+The first that applies:
+
+1. The vault named in the command (`--in`). "Save it in project x" names the vault `x`
+   ([0014](./0014-nested-vaults.md)).
+2. The vault set for the session or by a skill.
+3. The vault that contains the working directory.
+4. None: nothing is written, and the error lists the vaults the agent reaches, each with the
+   `description` from its configuration. The agent takes the one that clearly fits, or asks.
+
+`ofl` never guesses. The permissions apply in every case, and the agent says which vault it used. What
+the entry must contain is the template's part ([0015](./0015-templates-that-guide.md)).
 
 ### Every change is recorded, with no permission of its own
 
@@ -77,13 +93,6 @@ its folder blocked in the agent's own permissions.
 
 ## Open
 
-- **Telling vaults apart.** Proposed: a `description` in each vault's configuration, shown to agents
-  beside its name.
-- **Choosing where to write.** Proposed, in order: the vault named in the command; the one set for the
-  session or by a skill (`OFL_VAULT`); the one containing the working directory; otherwise an error
-  that lists the vaults and their descriptions. Permissions apply in every case.
-- **Choosing from the descriptions.** Proposed: the agent writes when one vault clearly fits, says
-  which one it used, and asks when unsure.
+- **How a session or a skill sets its vault.** Proposed: `OFL_VAULT`.
 - **Keeping vaults apart.** Proposed: a search covers only the session's vault when one is set, and all
   readable vaults only when asked to.
-- What an agent may do in the vault of the working directory when there is no `agents` section.
