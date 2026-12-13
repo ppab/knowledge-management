@@ -43,7 +43,8 @@ Properties:
   (preserves key order, comments, unknown fields).
 - **Optimistic concurrency.** Reads return a `version` (content hash). Writes carry
   `expectedVersion`; the store re-reads, compares, and refuses with `Conflict` on mismatch.
-  Writes are atomic (temp file + rename). No locks, no daemon.
+  Writes are atomic (temp file + rename). Nothing is locked while it is open, and there is no daemon
+  ([what this does and does not guarantee](#concurrent-writes)).
 - **Composite scopes federate.** Each vault owns its index; composite queries fan out and merge
   in the application layer. No global database.
 - **CLI and TUI are thin.** Both call the same `application/` services. The TUI adds only a
@@ -288,6 +289,24 @@ prints a unified diff.
 Insertion locations: `AtEnd` appends after trailing content with a blank line; `UnderHeading`
 inserts before the next heading of equal or higher depth; `InReferencesSection` finds a heading
 whose text is `References` (case-insensitive) or creates one at the end.
+
+### Concurrent writes
+
+What `EntryStore` guarantees when an entry changes while something else writes it:
+
+- **A reader sees the old file or the new one, whole.** The content is staged in a temporary file beside
+  the target and moved over it. A write that fails leaves no temporary file.
+- **A stale write or delete is refused.** With `expectedVersion`, the file is read again after staging,
+  immediately before it is replaced or removed. A change is a `CONFLICT`, and so is a deletion: the file
+  is not brought back.
+- **Writers in one process take turns** for that comparison and the replacement, one at a time per
+  vault. Of several with the same version one succeeds, also when they reach the file by different paths
+  through a symlink.
+
+What it does not guarantee: between the comparison and the replacement there is still a moment in which
+**another process** can write, and that write is lost. That is so for an editor, and for a second `ofl`,
+since the turns are not shared between processes. The comparison and the rename are two steps, and no
+portable file operation makes them one.
 
 ### TUI rendered↔source map
 
