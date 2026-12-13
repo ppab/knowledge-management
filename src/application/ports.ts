@@ -269,8 +269,15 @@ export interface TemplateSource {
 }
 
 export interface TemplateRepository {
+  /** The vault's template, else that of the nearest vault it inherits from (decision 0014). */
   getTemplate(root: string, name: string): Promise<Result<TemplateSource, AppError>>;
+  /** The top-level templates `getTemplate` finds for the vault, inherited ones included. */
   listTemplates(root: string): Promise<string[]>;
+  /**
+   * The template files of the vaults this one inherits from, each name once with the root of the
+   * nearest vault that has it. One the vault has a file for is listed too; its own file wins.
+   */
+  inheritedTemplates(root: string): Promise<{ readonly name: string; readonly root: string }[]>;
   /**
    * The names of the template files the vault has, those one directory down (`<plugin>/<name>`)
    * included and the built-in `default` left out. No directory is no files.
@@ -281,7 +288,7 @@ export interface TemplateRepository {
    * there is a file of that name, which is left as it is.
    */
   writeTemplate(root: string, name: string, source: string): Promise<Result<void, AppError>>;
-  /** `.ofl/snippets/<name>.md`; there is no built-in snippet. */
+  /** `.ofl/snippets/<name>.md`, the vault's or an inherited one; there is no built-in snippet. */
   getSnippet(root: string, name: string): Promise<Result<TemplateSource, AppError>>;
 }
 

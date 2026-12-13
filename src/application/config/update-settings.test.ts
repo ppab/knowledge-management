@@ -65,6 +65,36 @@ describe('updateSettings', () => {
     expect(now()).not.toHaveProperty('plugins');
   });
 
+  it('turns a plugin of the outer vault off with false, and on again by taking that away', async () => {
+    const f = fixture();
+    const sent: unknown[] = [];
+    const vaults = {
+      ...f.deps.vaults,
+      update: (root: string, changes: readonly unknown[]) => {
+        sent.push(...changes);
+        return f.deps.vaults.update(root, []);
+      },
+    };
+    const inherited = { from: '/outer', keys: ['plugins.todos'], plugins: ['todos', 'goals'] };
+    const having = (names: string[]): OpenVault => ({
+      root: '/vault',
+      config: {
+        ...config(f),
+        plugins: Object.fromEntries(names.map((name) => [name, {}])),
+        inherited,
+      },
+    });
+    const change = async (vault: OpenVault, ...changes: SettingChange[]) => {
+      vaults.load = () => Promise.resolve({ ok: true, value: vault.config });
+      unwrap(await updateSettings({ vaults }, vault, plugins, changes));
+    };
+    await change(having(['todos']), set('plugins.todos', false), set('plugins.goals', true));
+    expect(sent).toEqual([
+      { key: 'plugins.todos', value: false },
+      { key: 'plugins.goals', unset: true },
+    ]);
+  });
+
   it('does not write a value that is already there', async () => {
     const { f, update } = setup();
     let writes = 0;

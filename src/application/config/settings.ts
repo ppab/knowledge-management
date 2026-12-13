@@ -70,6 +70,14 @@ const STATIC_SETTINGS: readonly SettingSpec[] = [
     description: 'Command that opens files; unset: $VISUAL, then $EDITOR, then nvim',
   },
   {
+    key: 'inherit',
+    scope: 'vault',
+    section: 'Vault',
+    type: 'boolean',
+    default: true,
+    description: 'Take templates, plugins and settings from the vault this one is inside',
+  },
+  {
     key: 'entries.include',
     scope: 'vault',
     section: 'Entries',
@@ -178,6 +186,8 @@ export const valueOf = (config: VaultConfig, key: string): SettingValue | undefi
       return config.id;
     case 'editor':
       return config.editor;
+    case 'inherit':
+      return config.inherit ?? true;
     case 'entries.include':
       return config.include;
     case 'entries.exclude':
@@ -206,7 +216,17 @@ export interface SettingReading {
   readonly value?: SettingValue;
   /** The value is what an absent key gives, whether or not the file spells it out. */
   readonly isDefault: boolean;
+  /** The root of the outer vault the value comes from; absent when it is the vault's own. */
+  readonly inherited?: string;
 }
+
+/** The part of a configuration a setting is inherited with: its section, or the plugin. */
+const inheritedPart = (key: string): string =>
+  key.startsWith(PLUGIN_PREFIX) ? key : key.slice(0, (key + '.').indexOf('.'));
+
+/** Whether the value of a setting comes from the vault around this one. */
+export const isInherited = (config: VaultConfig, key: string): boolean =>
+  config.inherited?.keys.includes(inheritedPart(key)) === true;
 
 /** The catalog with the vault's current values, leaving out settings whose `when` does not hold. */
 export const readSettings = (
@@ -217,10 +237,12 @@ export const readSettings = (
     .filter(({ when }) => when === undefined || valueOf(vault.config, when.key) === when.equals)
     .map((spec) => {
       const value = valueOf(vault.config, spec.key);
+      const from = vault.config.inherited?.from;
       return {
         spec,
         ...(value !== undefined && { value }),
         isDefault: sameValue(value, spec.default),
+        ...(from !== undefined && isInherited(vault.config, spec.key) && { inherited: from }),
       };
     });
 

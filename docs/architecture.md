@@ -50,7 +50,9 @@ Properties:
 - **A vault may hold other vaults** ([decision 0014](./decisions/0014-nested-vaults.md)). An entry
   belongs to the nearest vault above it, so a vault stops where an inner one begins. Opening a vault
   finds the vaults inside it and makes them members of the scope, each with its own index. Opened
-  from within, an inner vault is the whole scope.
+  from within, an inner vault is the whole scope. Its configuration is loaded with what it inherits
+  already merged in, and its templates fall back to the outer vault's, both in `infrastructure/`: the
+  application sees one effective configuration and `inherited`, which says what came from above.
 - **CLI and TUI are thin.** Both call the same `application/` services. The TUI adds only a
   screen stack, a rendered↔source map for selection, and a file watcher.
 - **Revisions are explicit.** Nothing auto-commits. `snapshot` records a revision of exactly one note.

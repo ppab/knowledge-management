@@ -32,7 +32,8 @@ import {
 } from '../../domain/vault/vault.js';
 import type { ConfigChange, VaultRepository } from '../../application/ports.js';
 import { parseAstroTheme } from '../config/astro-theme-file.js';
-import { parseVaultConfig, toVaultConfigFile } from '../config/vault-config.js';
+import { inheritConfig, parseVaultConfig, toVaultConfigFile } from '../config/vault-config.js';
+import { isFoundFrom, vaultAbove } from './outer-vault.js';
 import { withVaultLock } from '../lock/vault-lock.js';
 import { surveyDirectory } from './survey.js';
 import { editYaml, type YamlEdit } from '../yaml/edit-yaml.js';
@@ -165,6 +166,77 @@ const tracked = () => {
   };
 };
 
+/** A configuration as loaded: validated, and as the data an inner vault inherits from. */
+interface LoadedConfig {
+  readonly config: VaultConfig;
+  readonly data: unknown;
+}
+
+/**
+ * The configuration `data`, the parsed file of the vault at `root`, makes with what it takes from
+ * the vault around it (decision 0014). An outer vault that does not load fails this one too, naming
+ * the outer file: what would apply here is not known.
+ */
+const effectiveConfig = async (
+  root: string,
+  data: unknown,
+): Promise<Result<LoadedConfig, AppError>> => {
+  const file = configPath(root);
+  const failed = (error: AppError): Result<LoadedConfig, AppError> =>
+    err({ ...error, details: { ...error.details, file } });
+  const own = parseVaultConfig(data);
+  if (!own.ok) return failed(own.error);
+  const outerRoot = own.value.inherit === false ? null : await vaultAbove(root);
+  if (outerRoot === null) return ok({ config: own.value, data });
+  const outer = await readConfig(outerRoot);
+  if (!outer.ok) {
+    const { error } = outer;
+    return err({
+      ...error,
+      message: `Cannot inherit from the vault at ${outerRoot}: ${error.message}`,
+    });
+  }
+  if (!(await isFoundFrom(outerRoot, root, outer.value.config.exclude))) {
+    return ok({ config: own.value, data });
+  }
+  const merged = inheritConfig(data, outer.value.data);
+  const config = parseVaultConfig(merged.data);
+  if (!config.ok) return failed(config.error);
+  const { keys, plugins } = merged;
+  return ok({
+    config: { ...config.value, inherited: { from: outerRoot, keys, plugins } },
+    data: merged.data,
+  });
+};
+
+const readConfig = async (root: string): Promise<Result<LoadedConfig, AppError>> => {
+  const file = configPath(root);
+  let text: string;
+  try {
+    text = await readFile(file, 'utf8');
+  } catch (cause) {
+    return err(unavailable(`Cannot read ${file}`, { cause: String(cause) }));
+  }
+  let data: unknown;
+  try {
+    data = parseYaml(text);
+  } catch (cause) {
+    return err(validation(`Invalid YAML in ${file}`, { cause: String(cause), file }));
+  }
+  return effectiveConfig(root, data);
+};
+
+const loadConfig = async (root: string): Promise<Result<VaultConfig, AppError>> => {
+  const loaded = await readConfig(root);
+  if (!loaded.ok) return loaded;
+  const themes = await loadAstroThemes(root);
+  if (!themes.ok) return themes;
+  const { config } = loaded.value;
+  return ok(
+    Object.keys(themes.value).length === 0 ? config : { ...config, astroThemes: themes.value },
+  );
+};
+
 export const createVaultRepository = (): VaultRepository => ({
   async findNearest(cwd) {
     let dir = resolve(cwd);
@@ -208,33 +280,7 @@ export const createVaultRepository = (): VaultRepository => ({
     }
   },
 
-  async load(root): Promise<Result<VaultConfig, AppError>> {
-    let text: string;
-    try {
-      text = await readFile(configPath(root), 'utf8');
-    } catch (cause) {
-      return err(unavailable(`Cannot read ${configPath(root)}`, { cause: String(cause) }));
-    }
-    let data: unknown;
-    try {
-      data = parseYaml(text);
-    } catch (cause) {
-      const file = configPath(root);
-      return err(validation(`Invalid YAML in ${file}`, { cause: String(cause), file }));
-    }
-    const config = parseVaultConfig(data);
-    if (!config.ok) {
-      const { error } = config;
-      return err({ ...error, details: { ...error.details, file: configPath(root) } });
-    }
-    const themes = await loadAstroThemes(root);
-    if (!themes.ok) return themes;
-    return ok(
-      Object.keys(themes.value).length === 0
-        ? config.value
-        : { ...config.value, astroThemes: themes.value },
-    );
-  },
+  load: (root) => loadConfig(root),
 
   survey: (dir) => surveyDirectory(dir),
 
@@ -268,16 +314,16 @@ export const createVaultRepository = (): VaultRepository => ({
         return err(validation(`${file} is not UTF-8 text; save it as UTF-8 first`, { file }));
       }
       const next = editYaml(text, changes.map(toYamlEdit));
-      const config = next.ok ? parseVaultConfig(parseYaml(next.value)) : next;
-      if (!config.ok) {
-        return err({ ...config.error, details: { ...config.error.details, file } });
-      }
-      if (!next.ok || next.value === text) return ok({ config: config.value, written: false });
+      if (!next.ok) return err({ ...next.error, details: { ...next.error.details, file } });
+      const result = await effectiveConfig(root, parseYaml(next.value));
+      if (!result.ok) return result;
+      const { config } = result.value;
+      if (next.value === text) return ok({ config, written: false });
       // The same lock as for entries, so two `ofl` processes cannot both replace the file.
       const replaced = await withVaultLock(await realpath(root), () =>
         replaceFile(file, text, next.value),
       );
-      return replaced.ok ? ok({ config: config.value, written: true }) : replaced;
+      return replaced.ok ? ok({ config, written: true }) : replaced;
     } catch (cause) {
       return err(unavailable(`Cannot update ${file}`, { cause: String(cause) }));
     }

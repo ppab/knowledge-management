@@ -5,6 +5,7 @@ import {
   mkdtemp,
   readdir,
   readFile,
+  realpath,
   rm,
   stat,
   symlink,
@@ -141,6 +142,125 @@ describe('vault repository — inner vaults', () => {
     } finally {
       await rm(outside, { recursive: true, force: true });
     }
+  });
+});
+
+describe('vault repository — inheritance', () => {
+  const vaults = createVaultRepository();
+  const inner = () => join(root, 'projects', 'x');
+  const write = async (dir: string, yaml: string) => {
+    await mkdir(join(dir, '.ofl'), { recursive: true });
+    await writeFile(join(dir, '.ofl', 'config.yaml'), yaml);
+  };
+  const OUTER = `vault: { id: V1, name: outer }
+entries: { include: ['notes/**/*.md'], exclude: ['archive/**'] }
+identity: { strategy: formatted, format: 'n-{ulid}' }
+editor: code --wait
+snapshot: { push: true }
+plugins:
+  todos: { done: archive }
+  goals:
+publications:
+  site: { destination: markdown, output: ./dist }
+`;
+  const INNER = 'vault: { id: V2, name: x }\n';
+  // macOS reaches its temporary directory through a link.
+  const real = () => realpath(root);
+
+  it('takes what the inner file does not set, and never the name, the entries or publications', async () => {
+    await write(root, OUTER);
+    await write(inner(), INNER);
+    const config = unwrap(await vaults.load(inner()));
+    expect(config).toEqual({
+      id: 'V2',
+      name: 'x',
+      include: ['**/*.md'],
+      exclude: [],
+      identity: { strategy: 'formatted', format: 'n-{ulid}' },
+      editor: 'code --wait',
+      snapshot: { push: true },
+      plugins: { todos: { done: 'archive' }, goals: {} },
+      inherited: {
+        from: await real(),
+        keys: ['identity', 'editor', 'snapshot', 'plugins.todos', 'plugins.goals'],
+        plugins: ['todos', 'goals'],
+      },
+    });
+    expect(unwrap(await vaults.load(root))).not.toHaveProperty('inherited');
+  });
+
+  it('keeps a section the inner file sets whole, and turns a plugin off with false', async () => {
+    await write(root, OUTER);
+    await write(
+      inner(),
+      `${INNER}identity: { strategy: uuidv7 }\nsnapshot: {}\nplugins:\n  todos: false\n  goals: { unit: h }\n  courses:\n`,
+    );
+    expect(unwrap(await vaults.load(inner()))).toMatchObject({
+      identity: { strategy: 'uuidv7' },
+      editor: 'code --wait',
+      snapshot: { push: false },
+      plugins: { goals: { unit: 'h' }, courses: {} },
+      inherited: { keys: ['editor'], plugins: ['todos', 'goals'] },
+    });
+    expect(unwrap(await vaults.load(inner())).plugins).not.toHaveProperty('todos');
+  });
+
+  it('takes nothing with inherit: false, or under a path the outer vault excludes', async () => {
+    await write(root, OUTER);
+    await write(inner(), `${INNER}inherit: false\n`);
+    const alone = unwrap(await vaults.load(inner()));
+    expect(alone).toMatchObject({ inherit: false, identity: { strategy: 'ulid' } });
+    expect(alone).not.toHaveProperty('inherited');
+    expect(alone).not.toHaveProperty('plugins');
+
+    const archived = join(root, 'archive', 'old');
+    await write(archived, INNER);
+    expect(unwrap(await vaults.load(archived))).not.toHaveProperty('inherited');
+  });
+
+  it('passes on what the outer vault inherited itself, up to one that does not inherit', async () => {
+    await write(root, OUTER);
+    await write(inner(), `${INNER}editor: vi\n`);
+    const deep = join(inner(), 'deep');
+    await write(deep, 'vault: { id: V3, name: deep }\n');
+    expect(unwrap(await vaults.load(deep))).toMatchObject({
+      editor: 'vi',
+      snapshot: { push: true },
+      inherited: { from: join(await real(), 'projects', 'x') },
+    });
+    await write(inner(), `${INNER}editor: vi\ninherit: false\n`);
+    const cut = unwrap(await vaults.load(deep));
+    expect(cut).toMatchObject({ editor: 'vi', inherited: { keys: ['editor'] } });
+    expect(cut).not.toHaveProperty('snapshot');
+  });
+
+  it('does not load under an outer vault that does not, and says which file', async () => {
+    await write(root, 'vault: { id: V1 }\n');
+    await write(inner(), INNER);
+    const failed = await vaults.load(inner());
+    expect(failed).toMatchObject({
+      ok: false,
+      error: {
+        code: 'VALIDATION',
+        details: { file: join(await real(), '.ofl', 'config.yaml') },
+      },
+    });
+    expect(!failed.ok && failed.error.message).toContain('Cannot inherit from the vault at');
+    await write(inner(), `${INNER}inherit: false\n`);
+    expect((await vaults.load(inner())).ok).toBe(true);
+  });
+
+  it('writes only the inner file, and answers with what then applies', async () => {
+    await write(root, OUTER);
+    await write(inner(), INNER);
+    const off = unwrap(await vaults.update(inner(), [{ key: 'plugins.todos', value: false }]));
+    expect(off.config.plugins).toEqual({ goals: {} });
+    expect(off.config.inherited?.keys).not.toContain('plugins.todos');
+    const on = unwrap(await vaults.update(inner(), [{ key: 'plugins.todos', unset: true }]));
+    expect(on.config.plugins).toEqual({ todos: { done: 'archive' }, goals: {} });
+    expect(await readFile(join(root, '.ofl', 'config.yaml'), 'utf8')).toBe(OUTER);
+    const cut = unwrap(await vaults.update(inner(), [{ key: 'inherit', value: false }]));
+    expect(cut.config).not.toHaveProperty('editor');
   });
 });
 

@@ -45,10 +45,16 @@ const listingText = ({ file, settings, nested }: ConfigListing): string =>
   [
     `file: ${file}`,
     table([
-      ...settings.map(({ spec, value, isDefault }) => [
+      ...settings.map(({ spec, value, isDefault, inherited }) => [
         spec.key,
         valueText(value),
-        spec.readOnly === true ? 'read-only' : isDefault ? 'default' : '',
+        spec.readOnly === true
+          ? 'read-only'
+          : inherited !== undefined
+            ? `inherited from ${inherited}`
+            : isDefault
+              ? 'default'
+              : '',
       ]),
       ...nested.map((entry) => [
         entry.key,
@@ -60,10 +66,11 @@ const listingText = ({ file, settings, nested }: ConfigListing): string =>
 
 const listingJson = ({ settings, nested, ...rest }: ConfigListing) => ({
   ...rest,
-  settings: settings.map(({ spec, value, isDefault }) => ({
+  settings: settings.map(({ spec, value, isDefault, inherited }) => ({
     ...spec,
     ...(value !== undefined && { value }),
     isDefault,
+    ...(inherited !== undefined && { inherited }),
   })),
   nested: nested.map(({ key, section, summary, file, description }) => ({
     key,
@@ -157,6 +164,7 @@ const writeJson =
       key,
       ...(write.setting?.value !== undefined && { value: write.setting.value }),
       isDefault: write.setting?.isDefault ?? true,
+      ...(write.setting?.inherited !== undefined && { inherited: write.setting.inherited }),
       written: write.written,
     };
 

@@ -9,17 +9,23 @@ const DEFAULT = 'default';
 /** A template a vault can capture with, and where it comes from. */
 export interface TemplateListing {
   readonly name: string;
-  /** `vault`: a file of its own. `plugin`: comes with an enabled one. `builtin`: ships with ofl. */
-  readonly origin: 'vault' | 'plugin' | 'builtin';
+  /**
+   * `vault`: a file of its own. `inherited`: a file of a vault this one is inside. `plugin`: comes
+   * with an enabled one. `builtin`: ships with ofl.
+   */
+  readonly origin: 'vault' | 'inherited' | 'plugin' | 'builtin';
   /** The plugin it comes from or, for a file, whose template it replaces. */
   readonly plugin?: string;
   /** Absolute path, for a template that is a file. */
   readonly file?: string;
+  /** The root of the vault an inherited template is a file of. */
+  readonly from?: string;
 }
 
 /**
- * The templates of one vault: its files, those of the plugins it enables, and the built-in
- * `default`. A file takes the place of the plugin or built-in template it is named after. In the
+ * The templates of one vault: its files, those of the vaults it inherits from, those of the
+ * plugins it enables, and the built-in `default`. A file takes the place of the plugin or built-in
+ * template it is named after, and the vault's own that of an inherited one. In the
  * order `availableTemplates` gives: `default` first, then alphabetical.
  */
 export const listVaultTemplates = async (
@@ -38,6 +44,16 @@ export const listVaultTemplates = async (
       const name = `${plugin.name}/${template}`;
       byName.set(name, { name, origin: 'plugin', plugin: plugin.name });
     }
+  }
+  for (const { name, root: from } of await deps.templates.inheritedTemplates(root)) {
+    const plugin = byName.get(name)?.plugin;
+    byName.set(name, {
+      name,
+      origin: 'inherited',
+      ...(plugin !== undefined && { plugin }),
+      file: templatePath(from, name),
+      from,
+    });
   }
   for (const name of files.value) {
     const plugin = byName.get(name)?.plugin;

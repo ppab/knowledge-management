@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, realpath, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -98,5 +98,51 @@ describe('ofl CLI — a vault inside a vault', () => {
       'projects/x/misplaced.md',
     );
     expect(refused).toMatchObject({ code: 6, json: { error: { code: 'VALIDATION' } } });
+  });
+
+  it("gives the inner vault the outer one's settings, plugins and templates", async () => {
+    await mkdir(join(root, '.ofl', 'templates'), { recursive: true });
+    await writeFile(
+      join(root, '.ofl', 'templates', 'study.md'),
+      '---\nid: "{{id}}"\ntitle: "{{title}}"\n---\n\nFrom the outer vault.\n',
+    );
+    expect((await ofl(root, 'config', 'set', 'editor', 'vi')).code).toBe(0);
+    expect((await ofl(root, 'config', 'set', 'plugins.todos', 'on')).code).toBe(0);
+
+    interface Shown {
+      vaults: { vault: string; settings: { key: string; value?: unknown; inherited?: string }[] }[];
+    }
+    const settings = async () => {
+      const [x] = ((await ofl(inner, 'config', 'show')).json as Shown).vaults;
+      return Object.fromEntries((x?.settings ?? []).map((s) => [s.key, [s.value, s.inherited]]));
+    };
+    expect(await settings()).toMatchObject({
+      editor: ['vi', root],
+      'plugins.todos': [true, root],
+      'vault.name': ['x', undefined],
+    });
+
+    const captured = await ofl(inner, 'capture', '--title', 'Studied', '--template', 'study');
+    expect(captured).toMatchObject({ code: 0, json: { vault: 'x' } });
+    expect(await readFile(join(inner, 'studied.md'), 'utf8')).toContain('From the outer vault.');
+
+    // Off in the inner vault only, then on again as the outer one has it.
+    expect((await ofl(inner, 'config', 'set', 'plugins.todos', 'off')).code).toBe(0);
+    expect(await readFile(join(inner, '.ofl', 'config.yaml'), 'utf8')).toContain('todos: false');
+    expect(await settings()).toMatchObject({ 'plugins.todos': [false, undefined] });
+    expect(await readFile(join(root, '.ofl', 'config.yaml'), 'utf8')).toContain('todos: {}');
+    expect((await ofl(inner, 'config', 'set', 'plugins.todos', 'on')).code).toBe(0);
+    expect(await settings()).toMatchObject({ 'plugins.todos': [true, root] });
+
+    expect((await ofl(inner, 'config', 'set', 'inherit', 'false')).code).toBe(0);
+    expect(await settings()).toMatchObject({
+      inherit: [false, undefined],
+      'plugins.todos': [false, undefined],
+    });
+    expect((await settings()).editor).toEqual([undefined, undefined]);
+    const refused = await ofl(inner, 'capture', '--title', 'Again', '--template', 'study');
+    expect(refused).toMatchObject({ code: 3, json: { error: { code: 'NOT_FOUND' } } });
+    // Still found from the outer vault.
+    expect(await listed(root)).toContain('x:studied.md');
   });
 });

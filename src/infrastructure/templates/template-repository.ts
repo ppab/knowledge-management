@@ -5,6 +5,7 @@ import { conflict, notFound, unavailable, validation, type AppError } from '../.
 import { err, ok, type Result } from '../../domain/result.js';
 import { TEMPLATES_DIR, VAULT_DIR } from '../../domain/vault/vault.js';
 import type { TemplateRepository, TemplateSource } from '../../application/ports.js';
+import { inheritedRoots } from '../filesystem/outer-vault.js';
 
 export const DEFAULT_TEMPLATE_NAME = 'default';
 
@@ -74,36 +75,71 @@ const readNamed = async (
   }
 };
 
+/**
+ * The vault's own, else that of the nearest vault it inherits from (decision 0014). The error of
+ * a miss is the vault's own, since that is where one would be added.
+ */
+const readInherited = async (
+  kind: 'template' | 'snippet',
+  dirOf: (root: string) => string,
+  root: string,
+  name: string,
+): Promise<Result<TemplateSource, AppError>> => {
+  const own = await readNamed(kind, dirOf(root), name);
+  if (own.ok || own.error.code !== 'NOT_FOUND' || !isValidName(name)) return own;
+  for (const outer of await inheritedRoots(root)) {
+    const read = await readNamed(kind, dirOf(outer), name);
+    if (read.ok || read.error.code !== 'NOT_FOUND') return read;
+  }
+  return own;
+};
+
+/** The template files under `dir`, those one directory down as `<dir>/<name>`. */
+const filesIn = async (dir: string): Promise<string[]> => {
+  const { names, dirs } = await contentsOf(dir);
+  for (const sub of dirs) {
+    const nested = await contentsOf(join(dir, sub));
+    names.push(...nested.names.map((name) => `${sub}/${name}`));
+  }
+  return names.sort();
+};
+
 export const createTemplateRepository = (): TemplateRepository => ({
   async getTemplate(root, name) {
-    const read = await readNamed('template', templatesDir(root), name);
+    const read = await readInherited('template', templatesDir, root, name);
     if (!read.ok && read.error.code === 'NOT_FOUND' && name === DEFAULT_TEMPLATE_NAME) {
       return ok({ name, source: BUILTIN_DEFAULT_TEMPLATE });
     }
     return read;
   },
 
-  getSnippet: (root, name) => readNamed('snippet', snippetsDir(root), name),
+  getSnippet: (root, name) => readInherited('snippet', snippetsDir, root, name),
 
   async listTemplates(root) {
-    try {
-      const { names } = await contentsOf(templatesDir(root));
-      if (!names.includes(DEFAULT_TEMPLATE_NAME)) names.push(DEFAULT_TEMPLATE_NAME);
-      return names.sort();
-    } catch {
-      return [DEFAULT_TEMPLATE_NAME];
+    const names = new Set([DEFAULT_TEMPLATE_NAME]);
+    for (const dir of [root, ...(await inheritedRoots(root))]) {
+      try {
+        for (const name of (await contentsOf(templatesDir(dir))).names) names.add(name);
+      } catch {
+        // unreadable: that vault adds none
+      }
     }
+    return [...names].sort();
+  },
+
+  async inheritedTemplates(root) {
+    const found = new Map<string, string>();
+    for (const outer of await inheritedRoots(root)) {
+      const names = await filesIn(templatesDir(outer)).catch(() => []);
+      for (const name of names) if (!found.has(name)) found.set(name, outer);
+    }
+    return [...found].map(([name, from]) => ({ name, root: from }));
   },
 
   async templateFiles(root) {
     const dir = templatesDir(root);
     try {
-      const { names, dirs } = await contentsOf(dir);
-      for (const sub of dirs) {
-        const nested = await contentsOf(join(dir, sub));
-        names.push(...nested.names.map((name) => `${sub}/${name}`));
-      }
-      return ok(names.sort());
+      return ok(await filesIn(dir));
     } catch (cause) {
       return err(unavailable(`Cannot list the templates in ${dir}`, { cause: String(cause) }));
     }

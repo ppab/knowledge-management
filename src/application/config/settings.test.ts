@@ -31,6 +31,7 @@ describe('settings catalog', () => {
       'vault.name',
       'vault.id',
       'editor',
+      'inherit',
       'entries.include',
       'entries.exclude',
       'identity.strategy',
@@ -93,6 +94,25 @@ describe('readSettings', () => {
     // A bare key is an enabled plugin.
     expect(reading(vault, 'plugins.todos')).toMatchObject({ value: true, isDefault: false });
     expect(reading(vault, 'plugins.goals')).toMatchObject({ value: false, isDefault: true });
+  });
+
+  it('says which values come from the vault around this one', () => {
+    const { root, config } = vaultOf({ editor: 'vi', plugins: { todos: null, goals: null } });
+    const inherited = {
+      from: '/outer',
+      keys: ['identity', 'editor', 'plugins.todos'],
+      plugins: [],
+    };
+    const vault = { root, config: { ...config, inherited } };
+    const from = (key: string) => reading(vault, key)?.inherited;
+    expect(from('editor')).toBe('/outer');
+    expect(from('identity.strategy')).toBe('/outer');
+    expect(from('plugins.todos')).toBe('/outer');
+    expect(from('plugins.goals')).toBeUndefined();
+    expect(from('snapshot.push')).toBeUndefined();
+    expect(from('vault.name')).toBeUndefined();
+    expect(reading(vault, 'inherit')).toMatchObject({ value: true, isDefault: true });
+    expect(reading(vaultOf({ inherit: false }), 'inherit')).toMatchObject({ value: false });
   });
 
   it('shows identity.format only under the formatted strategy', () => {

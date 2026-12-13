@@ -1,6 +1,6 @@
 # 0014 — Vaults inside a vault
 
-Date: 2026-12-13 · Status: accepted (step 1 implemented)
+Date: 2026-12-13 · Status: accepted (implemented)
 
 ## Context
 
@@ -36,12 +36,22 @@ A vault with no other inside behaves as before, and the format of existing files
 
 1. **Done:** boundaries and discovery. The vaults inside a vault become members of its scope, so
    listing, search, links and the TUI treat them as they treat any scope of several vaults.
-2. Inheritance, with `inherit: false`. Until then an inner vault needs copies of its own.
+2. **Done:** inheritance, with `inherit: false`.
+
+### How inheritance was settled
+
+- **Sections are taken whole.** `identity`, `editor` and `snapshot` each come from the outer vault
+  unless the inner file has that section. Nothing is merged within one, so a list is never part
+  inherited and part its own.
+- **Each plugin is one such part,** with its settings. `plugins.<name>: false` turns off one the outer
+  vault enables.
+- **Templates and snippets fall back by name,** the inner vault's file first.
+- **`entries` and `publications` are never inherited.** Their globs and output paths are relative to
+  the vault they are written in.
+- **An outer vault that does not load fails the inner one,** since what applies is then not known.
+- `ofl config show` and the config screen mark an inherited value and name the vault it comes from.
 
 ## Open
 
 - **Links from an inner vault to an entry outside it.** Proposed: they resolve by looking in the outer
   vaults, although those entries are not listed.
-- **Values that are lists,** such as `include` or the plugins: whether the inner one replaces the outer
-  one or adds to it.
-- How the config screen shows where an inherited value comes from.

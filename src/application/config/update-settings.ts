@@ -196,11 +196,20 @@ const detailOf = (config: VaultConfig, key: string): string =>
       : valueOf(config, key),
   );
 
-/** A plugin is on when its key is there, so its switch adds or removes the key. */
-const toConfigChange = (change: SettingChange): ConfigChange => {
-  if ('unset' in change || !change.key.startsWith(PLUGIN_PREFIX)) return change;
-  return change.value === true ? { key: change.key, value: {} } : { key: change.key, unset: true };
-};
+/**
+ * A plugin is on when its key is there, so its switch adds or removes the key. One the outer
+ * vault enables is on without a key: `false` turns it off here, and removing that turns it on
+ * again, with the settings it has there.
+ */
+const toConfigChange =
+  (config: VaultConfig) =>
+  (change: SettingChange): ConfigChange => {
+    const { key } = change;
+    if ('unset' in change || !key.startsWith(PLUGIN_PREFIX)) return change;
+    const above = config.inherited?.plugins.includes(key.slice(PLUGIN_PREFIX.length)) === true;
+    if (change.value === true) return above ? { key, unset: true } : { key, value: {} };
+    return above ? { key, value: false } : { key, unset: true };
+  };
 
 export interface SettingsUpdate {
   /** The vault with the configuration as it is now on disk. */
@@ -240,7 +249,7 @@ export const updateSettings = async (
     (change) => 'unset' in change || !sameValue(valueOf(current, change.key), change.value),
   );
   if (effective.length === 0) return ok({ vault: { root, config: current }, written: false });
-  const updated = await deps.vaults.update(root, effective.map(toConfigChange));
+  const updated = await deps.vaults.update(root, effective.map(toConfigChange(current)));
   if (!updated.ok) return updated;
   const { config, written } = updated.value;
   const { astroThemes } = current;

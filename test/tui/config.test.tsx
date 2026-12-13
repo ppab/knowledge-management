@@ -99,10 +99,10 @@ describe('config screen', () => {
     await term.waitFor('Display name of the vault');
     await term.press('j');
     await term.waitFor('Permanent identity of the vault');
-    await term.press('j', 'j'); // over the Entries heading
+    await term.press('j', 'j', 'j'); // over the Entries heading
     expect(current(term.frame())).toContain('include');
     await term.press('k');
-    expect(current(term.frame())).toContain('editor');
+    expect(current(term.frame())).toContain('inherit');
     await term.press('G');
     await term.waitFor('Named sets of vaults');
     expect(term.frame().split('\n')[0]).toContain(USER_CONFIG);

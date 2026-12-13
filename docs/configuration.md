@@ -26,6 +26,7 @@ reporting the file, the offending `path` and message rather than crashing.
 | `snapshot.push`   | boolean                  | no       | `false`              | a snapshot also pushes the branch (below)     |
 | `plugins`         | map `name → settings`    | no       | —                    | which plugins are enabled, and their settings |
 | `publications`    | map `name → publication` | no       | —                    | publish targets (below)                       |
+| `inherit`         | boolean                  | no       | `true`               | `false`: take nothing from an outer vault     |
 
 ### Creating a vault
 
@@ -81,9 +82,40 @@ my-notes/            a vault
   directory whose name starts with a dot, is not looked for. `ofl scope show` says what was found.
 - They share the Git repository of the directory they are in.
 
-An inner vault does not yet inherit templates, plugins or settings from the outer one: it has its own
-`.ofl/`. A link from an entry of the inner vault to one outside it resolves when the outer vault is
-open, not from within the inner one.
+A link from an entry of the inner vault to one outside it resolves when the outer vault is open, not
+from within the inner one.
+
+#### What an inner vault inherits
+
+An inner vault takes from the nearest vault above it what its own `.ofl/` does not set, and that
+vault from the one above it:
+
+| Part                               | Inherited as                                                                                  |
+| ---------------------------------- | --------------------------------------------------------------------------------------------- |
+| `identity`, `editor`, `snapshot`   | the whole section, unless the inner file has that section                                     |
+| `plugins`                          | each plugin with its settings, unless the inner file names it                                 |
+| templates and snippets             | each file, unless the inner vault has one of that name                                        |
+| `vault`, `entries`, `publications` | never: they say what this vault is, which files are its entries, and where they are published |
+
+```yaml
+# projects/x/.ofl/config.yaml
+vault: { id: 01J…, name: x }
+plugins:
+  todos: false # the outer vault enables it; not here
+  goals: { unit: h } # its own settings instead of the outer vault's
+# inherit: false       # take nothing from the outer vault
+```
+
+- `plugins.<name>: false` turns off a plugin the outer vault enables. Setting `plugins.todos` to
+  `off` with `ofl config set` writes it, and `on` removes it again.
+- A list is never merged: a section the inner file sets is its own, whole.
+- `inherit: false` makes the inner vault stand alone. It is still found from the outer one.
+- A vault under a path the outer vault excludes is not its inner vault, and inherits nothing.
+- `ofl config show` and the config screen mark each value that comes from above as `inherited`, with
+  the vault it comes from. Setting it in the inner vault writes only the inner file; `unset` goes
+  back to the inherited value.
+- If the outer vault's configuration does not load, neither does the inner one, and the error names
+  the outer file.
 
 ### `identity`
 
@@ -423,7 +455,8 @@ ofl config show --user   # the user configuration; needs no vault
 With several vaults in the scope it lists each, and names those it could not open. `--json` prints
 `{ vaults: [{ vault, root, file, settings, nested }], unavailable }`, or `{ file, settings, nested }`
 with `--user`. Each of `settings` carries its description, type, allowed `values`, `default`,
-current `value` and `isDefault`; `nested` holds the summaries.
+current `value` and `isDefault`, and `inherited`, the root of the outer vault, when the value comes
+from one; `nested` holds the summaries.
 
 ### `ofl config set` and `unset`
 
