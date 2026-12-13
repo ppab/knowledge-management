@@ -8,11 +8,11 @@ Use `LocalVaultProvider` as the proposed name for the MVP composition of
 existing [application ports](../../src/application/ports.ts). It supplies
 adapters for one vault. Application use cases coordinate their operations.
 
-| Responsibility | Existing port | Local default |
-| --- | --- | --- |
-| Current entries | EntryStore | Markdown files on disk |
-| Optional history | RevisionProvider | Git when history is enabled |
-| Derived search index | EntryIndexProvider / EntryIndex | Local SQLite cache |
+| Responsibility       | Existing port                   | Local default               |
+| -------------------- | ------------------------------- | --------------------------- |
+| Current entries      | EntryStore                      | Markdown files on disk      |
+| Optional history     | RevisionProvider                | Git when history is enabled |
+| Derived search index | EntryIndexProvider / EntryIndex | Local SQLite cache          |
 
 Under [0017](./0017-storage-and-revision-identity.md), a saved entry carries
 a version even without Git. Saving and recording a snapshot are distinct.

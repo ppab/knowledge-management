@@ -5,7 +5,7 @@ Date: 2026-12-13 · Status: accepted (design)
 ## Context
 
 Authors and agents edit Markdown. A vault may eventually keep entries on another
-machine while retaining the same editing and review workflow. The application
+machine while retaining the same editing and verification workflow. The application
 needs to detect stale edits even when the vault keeps no previous copies.
 
 ## Decision
@@ -22,7 +22,7 @@ vault-relative paths and expected-version conflict checks across adapters.
 
 Every saved entry has a current revision identifier. The existing content hash
 identifies content, so restoring identical text can yield the same identifier.
-Keep review checks ([0016](./0016-pending-reviews.md)) independent of Git commits.
+Keep verification ([0016](./0016-verifying-agent-entries.md)) independent of Git commits.
 
 History retention is configurable per vault. Git is the MVP history provider.
 A single adapter may implement both storage and history when it can commit

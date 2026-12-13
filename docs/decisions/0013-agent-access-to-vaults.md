@@ -36,11 +36,11 @@ agents:
 | `delete`  | deleting an entry                                            |
 | `publish` | publishing, releasing, and pushing to a remote               |
 
-| Value    | Effect                                                                     |
-| -------- | -------------------------------------------------------------------------- |
-| `allow`  | done at once                                                               |
-| `review` | held until a person accepts it; only for `create`, `edit` and `delete`     |
-| `deny`   | refused with a new error, `FORBIDDEN`, that names the vault and the action |
+| Value    | Effect                                                                               |
+| -------- | ------------------------------------------------------------------------------------ |
+| `allow`  | done at once                                                                         |
+| `review` | pending until a person accepts or rejects it; only for `create`, `edit` and `delete` |
+| `deny`   | refused with a new error, `FORBIDDEN`, that names the vault and the action           |
 
 - **What is not listed is denied,** whether a vault or an action.
 - **A vault may set limits of its own** in `.ofl/config.yaml`, with the same actions and values. The
@@ -49,7 +49,8 @@ agents:
   may `read`, `create` and `edit` there, but not `delete` or `publish`. In a vault without history it may
   not `edit` either, since nothing could be undone. An `agents` section replaces these defaults.
 - **`ofl`'s own configuration is never changed by an agent,** so it cannot grant itself access.
-- A held change is reported as waiting for review, not as saved.
+- A change that requires review is reported to the agent as `pending`, not as saved. The entry is
+  unchanged until a person accepts it.
 
 ### Where an agent writes
 
