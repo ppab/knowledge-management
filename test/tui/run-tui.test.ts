@@ -1,3 +1,4 @@
+import { PassThrough } from 'node:stream';
 import { expect, it } from 'vitest';
 import { loadScope } from '../../src/application/vault/vault.js';
 import { validation } from '../../src/domain/errors.js';
@@ -5,11 +6,26 @@ import { runTui } from '../../src/interfaces/tui/tui.js';
 import { fixture, type Fixture } from '../fakes/index.js';
 import { fakeEditor, FakeStdin, FakeStdout, settle } from './harness.js';
 
+/** A terminal input that is a real stream, for what depends on Node's flowing and paused states. */
+class StreamStdin extends PassThrough {
+  isTTY = true;
+  readonly rawMode: boolean[] = [];
+  setRawMode = (on: boolean): void => {
+    this.rawMode.push(on);
+  };
+  ref = (): void => undefined;
+  unref = (): void => undefined;
+}
+
 /** The real render loop: `harness.tsx` mirrors it, so this is where the loop itself is proven. */
-const session = (f: Fixture, setupIn?: string, splash: 'none' | 'still' | 'moving' = 'none') => {
-  const editor = fakeEditor();
+const session = (
+  f: Fixture,
+  setupIn?: string,
+  splash: 'none' | 'still' | 'moving' = 'none',
+  stdin: FakeStdin | StreamStdin = new FakeStdin(),
+  editor = fakeEditor(),
+) => {
   const watched: (readonly string[])[] = [];
-  const stdin = new FakeStdin();
   const stdout = new FakeStdout(80, 24);
   stdout.isTTY = splash === 'moving';
   const loads = { count: 0 };
@@ -71,6 +87,27 @@ it('reloads after an edit on the config screen, and only then', async () => {
   expect(loads.count).toBe(1);
   // What the reload found is what the next pass runs on.
   expect(watched).toEqual([['/vault'], ['/vault'], ['/vault', '/work']]);
+});
+
+it('lets go of the terminal before the editor opens, every time', async () => {
+  const f = fixture();
+  f.fs.files.set('e.md', '---\nid: E\ntitle: Entry\n---\n\nbody\n');
+  // Bun stops reading the terminal on `pause`; without it, it takes keys meant for the editor.
+  const events: string[] = [];
+  const stdin = new StreamStdin();
+  stdin.on('pause', () => events.push('pause'));
+  const editor = fakeEditor(() => {
+    events.push('editor');
+  });
+  const { running, press } = session(f, undefined, 'none', stdin, editor);
+
+  await press(1, '\r', 'o');
+  await expect.poll(() => editor.calls.length).toBe(1);
+  await press(2, 'o');
+  await expect.poll(() => editor.calls.length).toBe(2);
+  await press(3, '\u0003');
+  expect((await running).ok).toBe(true);
+  expect(events).toEqual(['pause', 'editor', 'pause', 'editor']);
 });
 
 it('reloads after a setting is written, on the same screen with the outcome', async () => {
