@@ -1,6 +1,6 @@
 # 0011 — Several instances on one vault
 
-Date: 2026-12-13 · Status: accepted (not implemented) · issue
+Date: 2026-12-13 · Status: accepted (step 1 implemented) · issue
 [#2](https://github.com/ppab/openformlink/issues/2) · replaces the approach of PR
 [#8](https://github.com/ppab/openformlink/pull/8)
 
@@ -9,9 +9,9 @@ Date: 2026-12-13 · Status: accepted (not implemented) · issue
 People and agents run `ofl` in several terminals on the same vault. Each run is its own process, so
 two of them can read one entry and both try to write it.
 
-`EntryStore.write` compares `expectedVersion` before it stages the temporary file. A change made
-between that check and the rename is overwritten without notice. `delete` has the same gap between its
-check and the unlink. [0010](./0010-settings-catalog-and-config-writes.md) measured the equivalent gap
+When this was decided, `EntryStore.write` compared `expectedVersion` before it staged the temporary
+file. A change made between that check and the rename was overwritten without notice. `delete` had the
+same gap between its check and the unlink. [0010](./0010-settings-catalog-and-config-writes.md) measured the equivalent gap
 for the configuration file: two processes in a tight loop lost 9 of 512 writes reported as saved.
 
 Neovim has the same situation. Its instances share nothing: a swap file warns that a file is already
@@ -30,8 +30,9 @@ open, and a save checks whether the file changed and asks the person. An agent c
 
 ## Delivery
 
-1. Port the write fix of PR #8 to the current entry store, extend it to `delete`, and close PR #8. Its
-   gating of the TUI during an editor session is dropped: the TUI is unmounted while the editor runs.
+1. **Done in [#25](https://github.com/ppab/openformlink/pull/25):** the comparison right before the last
+   step, for `write` and `delete`, and turns within one process. PR #8 also gated the TUI during an
+   editor session. That was dropped: the TUI is unmounted while the editor runs.
 2. A lock between processes, in a separate change.
 
 ## Consequences
