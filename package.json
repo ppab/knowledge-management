@@ -22,7 +22,7 @@
     "check": "bun run lint && bun run format:check && bun run typecheck && bun run test",
     "compile": "bun scripts/compile.ts --host",
     "compile:all": "bun scripts/compile.ts",
-    "load": "bun run compile && install -m 755 release/ofl-linux-x64 ~/.local/bin/ofl"
+    "load": "bun run compile && mkdir -p ~/.local/bin && install -m 755 \"release/ofl-$(bun -p 'process.platform + \"-\" + process.arch')\" ~/.local/bin/ofl"
   },
   "dependencies": {
     "@inkjs/ui": "^2.0.0",
