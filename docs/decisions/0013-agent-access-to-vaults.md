@@ -49,8 +49,19 @@ agents:
 - **`ofl`'s own configuration is never changed by an agent,** so it cannot grant itself access.
 - A held change is reported as waiting for review, not as saved.
 
-The rules apply to callers that identify themselves as agents. They are a guardrail, not a security
-boundary: an agent with a shell can open the files directly. A vault that must stay private also needs
+### Every change is recorded, with no permission of its own
+
+In a vault with history, an agent's change is recorded as a revision of that entry, as part of the
+action that was allowed. A separate permission would make it possible to allow edits that cannot be
+reviewed or undone. Pushing the revision to a remote is `publish`.
+
+If the entry already had changes not yet recorded, they are recorded first, as a revision of their own,
+so the agent is not credited with them.
+
+### A guardrail, not a security boundary
+
+The rules apply to callers that identify themselves as agents. An agent with a shell
+can leave its name out or open the files directly. A vault that must stay private also needs
 its folder blocked in the agent's own permissions.
 
 ## Consequences
@@ -66,9 +77,6 @@ its folder blocked in the agent's own permissions.
 
 ## Open
 
-- **Recording revisions.** Proposed: no separate permission. An agent's change is recorded as a
-  revision of that entry, as part of the action that was allowed. If the entry already had changes not
-  yet recorded, they are recorded first and separately, so the agent is not credited with them.
 - **Telling vaults apart.** Proposed: a `description` in each vault's configuration, shown to agents
   beside its name.
 - **Choosing where to write.** Proposed, in order: the vault named in the command; the one set for the
