@@ -11,7 +11,13 @@ import type { OpenVault } from '../vault/vault.js';
 
 export type ScopeMember =
   | { readonly available: true; readonly root: string; readonly vault: OpenVault }
-  | { readonly available: false; readonly root: string; readonly reason: string };
+  | {
+      readonly available: false;
+      readonly root: string;
+      readonly reason: string;
+      /** Why the configuration did not load; absent when there is none at `root`. */
+      readonly error?: AppError;
+    };
 
 export interface Scope {
   /** Set when the scope came from the user config. */

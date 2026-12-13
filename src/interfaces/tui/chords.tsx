@@ -32,10 +32,17 @@ export const openHomePanel = (tui: TuiState, panel: PanelSpec): void => {
   }
 };
 
-/** The chords every screen offers: home panel jumps, `b` back on pushed screens, `q` quit. */
+/**
+ * The chords every screen offers: home panel jumps, `b` back on pushed screens, `,` the config
+ * screen (except on that screen itself), `q` quit.
+ */
 export const screenChords = (
   tui: TuiState,
-  options: { readonly back: boolean; readonly extra?: readonly Chord[] } = { back: true },
+  options: {
+    readonly back: boolean;
+    readonly extra?: readonly Chord[];
+    readonly config?: boolean;
+  } = { back: true },
 ): Chord[] => [
   ...(options.back
     ? [
@@ -59,6 +66,17 @@ export const screenChords = (
         openHomePanel(tui, p);
       },
     })),
+  ...(options.config === false
+    ? []
+    : [
+        {
+          key: ',',
+          label: 'config',
+          run: () => {
+            tui.navigate({ type: 'push', screen: { kind: 'config', cursor: 0 } });
+          },
+        },
+      ]),
   { key: 'q', label: 'quit', run: tui.quit },
 ];
 

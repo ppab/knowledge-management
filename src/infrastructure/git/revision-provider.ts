@@ -51,7 +51,13 @@ const parseLog = (text: string, fallbackPath: string): Revision[] => {
 const NO_COMMITS = /does not have any commits yet|bad default revision|unknown revision/;
 
 export const createGitRevisionProvider = (options: GitOptions = {}): RevisionProvider => {
-  const readEnv: NodeJS.ProcessEnv = { ...process.env, ...options.env, GIT_OPTIONAL_LOCKS: '0' };
+  // Answers are told apart by their text, which git translates unless the locale is fixed.
+  const readEnv: NodeJS.ProcessEnv = {
+    ...process.env,
+    ...options.env,
+    GIT_OPTIONAL_LOCKS: '0',
+    LC_ALL: 'C',
+  };
   const writeEnv: NodeJS.ProcessEnv = { ...process.env, ...options.env };
   const topLevels = new Map<string, string>();
 
@@ -105,6 +111,24 @@ export const createGitRevisionProvider = (options: GitOptions = {}): RevisionPro
     unavailable(`${root} is not under version control`, { root });
 
   return {
+    async isRepository(dir) {
+      const top = await topLevel(dir);
+      return top.ok ? ok(top.value !== null) : top;
+    },
+
+    async init(dir) {
+      const run = await runGit(dir, ['init', '--quiet'], writeEnv);
+      if (!run.ok) return run;
+      if (run.value.code === 0) return ok(undefined);
+      const text = output(run.value);
+      return err(
+        appError('INTERNAL', `git init exited ${String(run.value.code)}: ${text}`, {
+          code: run.value.code,
+          output: text,
+        }),
+      );
+    },
+
     async status(root, path): Promise<Result<RevisionStatus, AppError>> {
       const top = await topLevel(root);
       if (!top.ok) return top;

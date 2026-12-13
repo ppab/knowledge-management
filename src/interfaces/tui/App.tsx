@@ -1,9 +1,16 @@
 import { useApp, useWindowSize } from 'ink';
 import { useCallback, useEffect, useMemo, useReducer, useState } from 'react';
 import type { AppError } from '../../domain/errors.js';
-import { TuiContext, type ChangeFeed, type StatusMessage, type TuiServices } from './context.js';
+import {
+  errorText,
+  TuiContext,
+  type ChangeFeed,
+  type StatusMessage,
+  type TuiServices,
+} from './context.js';
 import { initialStack, navigate as reduce, type Navigation, type Screen } from './model.js';
 import { Calendar } from './screens/Calendar.js';
+import { ConfigView } from './screens/ConfigView.js';
 import { Day } from './screens/DayScreen.js';
 import { DiffView } from './screens/DiffView.js';
 import { History } from './screens/History.js';
@@ -16,7 +23,7 @@ export interface AppProps {
   readonly services: TuiServices;
   readonly changes: ChangeFeed;
   readonly initial?: readonly Screen[];
-  /** A status to show on mount (e.g. an error from the editor handoff that just finished). */
+  /** A status to show on mount (e.g. what came of the editor handoff or write that just finished). */
   readonly initialStatus?: StatusMessage | null;
   /** Reports the screen stack upward so the runner can restore it across an editor handoff. */
   readonly onStackChange?: (stack: readonly Screen[]) => void;
@@ -40,6 +47,8 @@ const Top = ({ screen }: { readonly screen: Screen }) => {
       return <RevisionView screen={screen} />;
     case 'diff':
       return <DiffView screen={screen} />;
+    case 'config':
+      return <ConfigView screen={screen} />;
   }
 };
 
@@ -69,7 +78,7 @@ export const App = ({ services, changes, initial, initialStatus, onStackChange }
     setStatus({ text, level });
   }, []);
   const report = useCallback((error: AppError) => {
-    setStatus({ text: `${error.code.toLowerCase()}: ${error.message}`, level: 'error' });
+    setStatus({ text: errorText(error), level: 'error' });
   }, []);
   const navigate = useCallback((action: Navigation) => {
     setStatus(null);

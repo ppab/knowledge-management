@@ -10,6 +10,7 @@ import {
   type OpenVault,
   type VaultConfig,
 } from '../../domain/vault/vault.js';
+import type { PluginSummary } from '../config/settings.js';
 import type { AppDeps } from '../ports.js';
 
 /** An opened vault: its absolute root plus validated configuration. */
@@ -24,7 +25,26 @@ export interface InitVaultInput {
    * (`<dir>/**\/*.md`) and the default location of `capture`. `.` or absent: the whole vault.
    */
   readonly entriesDir?: string;
+  /** Plugins to enable, by name, with their default settings. */
+  readonly plugins?: readonly string[];
 }
+
+/** The names as a vault enables them, each once; one that `available` lacks fails them all. */
+export const resolvePlugins = (
+  available: readonly PluginSummary[],
+  names: readonly string[],
+): Result<readonly string[], AppError> => {
+  const wanted = [...new Set(names)];
+  const unknown = wanted.filter((name) => !available.some((plugin) => plugin.name === name));
+  return unknown.length === 0
+    ? ok(wanted)
+    : err(
+        notFound(`No plugin ${unknown.map((name) => `"${name}"`).join(', ')}`, {
+          unknown,
+          available: available.map((plugin) => plugin.name),
+        }),
+      );
+};
 
 /** `include` for a notes directory; `null` keeps the default (every `.md` under the root). */
 export const includeFor = (entriesDir: string | undefined): Result<string[] | null, AppError> => {
@@ -35,29 +55,42 @@ export const includeFor = (entriesDir: string | undefined): Result<string[] | nu
   return ok([`${normalized.value}/**/*.md`]);
 };
 
-const lastSegment = (dir: string): string =>
+/** The last part of a path: what a vault made there is called unless it is given a name. */
+export const lastSegment = (dir: string): string =>
   dir
     .replace(/[\\/]+$/, '')
     .split(/[\\/]/)
     .pop() ?? 'vault';
 
+/**
+ * Makes `input.dir` a vault. Everything is checked before anything is written. `available` is every
+ * plugin there is: a vault that names another one does not open.
+ */
 export const initVault = async (
-  deps: AppDeps,
+  deps: Pick<AppDeps, 'vaults' | 'unique'>,
   input: InitVaultInput,
+  available: readonly PluginSummary[] = [],
 ): Promise<Result<VaultHandle, AppError>> => {
   if (await deps.vaults.exists(input.dir)) {
     return err(validation(`${input.dir} is already a vault (${VAULT_DIR}/ exists)`));
   }
+  const name = input.name ?? lastSegment(input.dir);
+  if (name.trim() === '') return err(validation('vault.name: must not be empty'));
   const identity = input.identity ?? { strategy: 'ulid' };
   const valid = validateIdentityConfig(identity);
   if (!valid.ok) return valid;
   const include = includeFor(input.entriesDir);
   if (!include.ok) return include;
+  const plugins = resolvePlugins(available, input.plugins ?? []);
+  if (!plugins.ok) return plugins;
 
   const config: VaultConfig = {
-    ...defaultVaultConfig(asVaultId(deps.unique.ulid()), input.name ?? lastSegment(input.dir)),
+    ...defaultVaultConfig(asVaultId(deps.unique.ulid()), name),
     identity,
     ...(include.value !== null && { include: include.value }),
+    ...(plugins.value.length > 0 && {
+      plugins: Object.fromEntries(plugins.value.map((name) => [name, {}])),
+    }),
   };
   const created = await deps.vaults.create(input.dir, config);
   if (!created.ok) return created;
@@ -109,7 +142,7 @@ const openMember = async (deps: AppDeps, root: string): Promise<ScopeMember> => 
   const config = await deps.vaults.load(root);
   return config.ok
     ? { available: true, root, vault: { root, config: config.value } }
-    : { available: false, root, reason: config.error.message };
+    : { available: false, root, reason: config.error.message, error: config.error };
 };
 
 /**

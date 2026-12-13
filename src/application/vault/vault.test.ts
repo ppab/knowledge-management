@@ -32,6 +32,38 @@ describe('initVault / openVault', () => {
     expect(f.vaults.has('/proj/c')).toBe(false);
   });
 
+  it('enables plugins it is told exist, and writes nothing for any other', async () => {
+    const f = fixture();
+    const available = ['todos', 'goals'].map((name) => ({ name, description: '' }));
+    const made = unwrap(
+      await initVault(f.deps, { dir: '/proj/a', plugins: ['goals', 'goals'] }, available),
+    );
+    expect(made.config.plugins).toEqual({ goals: {} });
+    expect(f.vaults.get('/proj/a')?.plugins).toEqual({ goals: {} });
+    const none = unwrap(await initVault(f.deps, { dir: '/proj/b', plugins: [] }, available));
+    expect(none.config).not.toHaveProperty('plugins');
+
+    expect(
+      await initVault(f.deps, { dir: '/proj/c', plugins: ['goals', 'nope'] }, available),
+    ).toMatchObject({
+      ok: false,
+      error: { code: 'NOT_FOUND', details: { unknown: ['nope'], available: ['todos', 'goals'] } },
+    });
+    expect(f.vaults.has('/proj/c')).toBe(false);
+  });
+
+  it('refuses an empty name, which would not open again', async () => {
+    const f = fixture();
+    for (const input of [
+      { dir: '/proj/a', name: '' },
+      { dir: '/proj/a', name: ' ' },
+      { dir: '/' },
+    ]) {
+      expect(await initVault(f.deps, input)).toMatchObject({ error: { code: 'VALIDATION' } });
+      expect(f.vaults.has(input.dir)).toBe(false);
+    }
+  });
+
   it('refuses to re-initialize and validates the identity format', async () => {
     const f = fixture();
     expect(await initVault(f.deps, { dir: '/vault' })).toMatchObject({

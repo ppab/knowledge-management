@@ -89,7 +89,13 @@ export const parseVaultConfig = (data: unknown): Result<VaultConfig, AppError> =
     );
   }
   const identity = validateIdentityConfig(parsed.data.identity);
-  if (!identity.ok) return identity;
+  if (!identity.ok) {
+    return err(
+      validation('Invalid vault configuration', {
+        issues: [{ path: 'identity.format', message: identity.error.message }],
+      }),
+    );
+  }
   const { vault, entries, editor, snapshot, plugins, publications } = parsed.data;
   return ok({
     id: asVaultId(vault.id),

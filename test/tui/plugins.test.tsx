@@ -89,5 +89,8 @@ describe('plugin panels', () => {
     const reserved = buildTuiRegistry(f.deps, f.scope, [clashing('b')]);
     if (!reserved.ok) expect(reserved.error.message).toContain('todos.home claims chord "b"');
     expect(reserved.ok).toBe(false);
+    const config = buildTuiRegistry(f.deps, f.scope, [clashing(',')]);
+    if (!config.ok) expect(config.error.message).toContain('todos.home claims chord ","');
+    expect(config.ok).toBe(false);
   });
 });

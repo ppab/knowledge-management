@@ -1,5 +1,6 @@
 import type { Command } from 'commander';
 import type { EntryPlugin } from '../../../application/plugin/plugin.js';
+import { settingsFor } from '../../../application/config/settings.js';
 import type { Destination } from '../../../application/publishing/destination.js';
 import { builtinDestinations } from '../../../application/publishing/destinations/index.js';
 import { ok } from '../../../domain/result.js';
@@ -10,7 +11,8 @@ import { emit, EXIT_CODES } from '../output.js';
 
 /*
  * What an agent reads instead of this repository's docs: every command as commander knows it,
- * the exit codes, and the plugins with what they declare. Enablement depends on the scope, so
+ * the exit codes, the plugins with what they declare, the settings a vault has (`config set`) and
+ * the starter templates (`init --templates`). Enablement depends on the scope, so
  * it is reported when a scope can be loaded and left out otherwise.
  */
 
@@ -79,7 +81,9 @@ const describePlugin = (plugin: EntryPlugin, enabled: boolean | undefined) => ({
 export const registerCapabilitiesCommand = (program: Command, io: CliIo, exit: Exit): void => {
   program
     .command('capabilities')
-    .description('describe the commands, exit codes and plugins this binary offers')
+    .description(
+      'describe the commands, exit codes, plugins, settings and starter templates this binary offers',
+    )
     .action(async (_opts: unknown, cmd: Command) => {
       const ctx = contextFor(io, cmd);
       exit(
@@ -90,6 +94,8 @@ export const registerCapabilitiesCommand = (program: Command, io: CliIo, exit: E
             const registry = scope.ok ? registryFor(scope.value) : undefined;
             if (registry && !registry.ok) return registry;
             const enabledNames = new Set(registry?.value.plugins.map((p) => p.name));
+            const starters = await ctx.deps.starters.list();
+            if (!starters.ok) return starters;
             return ok({
               version: program.version() ?? '',
               commands: program.commands.map(describeCommand),
@@ -98,6 +104,11 @@ export const registerCapabilitiesCommand = (program: Command, io: CliIo, exit: E
               plugins: firstPartyPlugins.map((p) =>
                 describePlugin(p, registry ? enabledNames.has(p.name) : undefined),
               ),
+              settings: settingsFor(undefined, firstPartyPlugins),
+              starterTemplates: starters.value.map(({ name, description }) => ({
+                name,
+                description,
+              })),
             });
           },
           (caps) =>
@@ -109,6 +120,10 @@ export const registerCapabilitiesCommand = (program: Command, io: CliIo, exit: E
                 (p) =>
                   `  ${p.name}  ${p.description}${p.enabled === undefined ? '' : p.enabled ? ' [enabled]' : ' [disabled]'}`,
               ),
+              'settings:',
+              ...caps.settings.map((s) => `  ${s.key}  ${s.description}`),
+              'starter templates:',
+              ...caps.starterTemplates.map((t) => `  ${t.name}  ${t.description}`),
             ].join('\n'),
         ),
       );

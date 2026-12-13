@@ -8,6 +8,7 @@ import type { Revision, RevisionStatus } from '../domain/revision/revision.js';
 import type { RenderedLine } from '../domain/text/rendered.js';
 import type { SourceRange } from '../domain/text/text-edit.js';
 import type { VaultConfig } from '../domain/vault/vault.js';
+import type { StarterSource } from './templates/starters.js';
 
 /*
  * Ports: what the application needs from the outside world. Infrastructure implements them;
@@ -19,13 +20,62 @@ export interface Clock {
   now(): Date;
 }
 
+/**
+ * One edit of a configuration file, as plain data. `key` is the dotted path in the file: the
+ * section, then the name in it, which may itself hold dots (`plugins.<name>`).
+ */
+export type ConfigChange =
+  | { readonly key: string; readonly value: unknown }
+  /** Removes the key, and its section when nothing is left in it. */
+  | { readonly key: string; readonly unset: true };
+
+export interface ConfigUpdate {
+  /** The configuration the file holds now; `astroThemes` is not part of that file. */
+  readonly config: VaultConfig;
+  /** `false` when the changes left the file as it was. */
+  readonly written: boolean;
+}
+
+/** What a directory holds, hidden files and `node_modules` aside, as far as it was looked at. */
+export interface DirectorySurvey {
+  /** Markdown files anywhere in it. */
+  readonly markdown: number;
+  /** There is a file that is not Markdown. */
+  readonly others: boolean;
+  /** Not all of it was looked at, so `markdown` is a lower bound and `others` may be missing. */
+  readonly partial: boolean;
+  /** The directories right under it, links to one included, by name, each with its own count. */
+  readonly directories: readonly {
+    readonly name: string;
+    readonly markdown: number;
+    readonly partial: boolean;
+  }[];
+}
+
 export interface VaultRepository {
   /** Nearest directory at or above `cwd` that contains `.ofl/config.yaml`, or `null`. */
   findNearest(cwd: string): Promise<string | null>;
   exists(root: string): Promise<boolean>;
   load(root: string): Promise<Result<VaultConfig, AppError>>;
-  /** Creates `.ofl/` (config, templates/, snippets/, cache/.gitignore) under `root`. */
+  /**
+   * Looks at a directory that may become a vault. Bounded in depth and in entries read, and no
+   * link to a directory is followed, so it answers soon in a tree of any size. `NOT_FOUND` when
+   * there is no such directory.
+   */
+  survey(dir: string): Promise<Result<DirectorySurvey, AppError>>;
+  /**
+   * Creates `.ofl/` (config, templates/, snippets/, cache/.gitignore) and the notes directory under
+   * `root`. What is already there stays, and what a failed attempt made is removed again.
+   */
   create(root: string, config: VaultConfig): Promise<Result<void, AppError>>;
+  /**
+   * Applies `changes` to the configuration file, all or none, keeping its comments and order, and
+   * its formatting wherever the changed text can be replaced in place. A result that is not a valid
+   * configuration is `VALIDATION`, and a file that changed while it was being edited `CONFLICT`;
+   * either leaves the file untouched. There is no lock: a write that lands between the last check
+   * and the rename is lost.
+   */
+  update(root: string, changes: readonly ConfigChange[]): Promise<Result<ConfigUpdate, AppError>>;
 }
 
 /** A file's cheap fingerprint; a change in either means the content must be re-read. */
@@ -161,6 +211,10 @@ export interface FrontmatterCodec {
  * answers `unversioned`, `list` is empty, and only `read`/`record` refuse (`UNAVAILABLE`).
  */
 export interface RevisionProvider {
+  /** Whether `dir` is in a repository, at its top or anywhere below. */
+  isRepository(dir: string): Promise<Result<boolean, AppError>>;
+  /** Makes `dir` a repository of its own, with nothing recorded. */
+  init(dir: string): Promise<Result<void, AppError>>;
   status(root: string, path: string): Promise<Result<RevisionStatus, AppError>>;
   /** Newest first, following renames; `[]` when nothing was recorded. */
   list(root: string, path: string): Promise<Result<Revision[], AppError>>;
@@ -209,6 +263,16 @@ export interface TemplateSource {
 export interface TemplateRepository {
   getTemplate(root: string, name: string): Promise<Result<TemplateSource, AppError>>;
   listTemplates(root: string): Promise<string[]>;
+  /**
+   * The names of the template files the vault has, those one directory down (`<plugin>/<name>`)
+   * included and the built-in `default` left out. No directory is no files.
+   */
+  templateFiles(root: string): Promise<Result<string[], AppError>>;
+  /**
+   * Creates `.ofl/templates/<name>.md` in an existing vault, whole or not at all. `CONFLICT` when
+   * there is a file of that name, which is left as it is.
+   */
+  writeTemplate(root: string, name: string, source: string): Promise<Result<void, AppError>>;
   /** `.ofl/snippets/<name>.md`; there is no built-in snippet. */
   getSnippet(root: string, name: string): Promise<Result<TemplateSource, AppError>>;
 }
@@ -295,6 +359,11 @@ export interface UserConfigRepository {
   path(): string;
   /** A missing file is an empty configuration, not an error. */
   load(): Promise<Result<UserConfig, AppError>>;
+  /**
+   * Makes `path()` writable for an editor by creating the directory it lives in. The file itself
+   * is left for the editor to create, so leaving without saving leaves no file behind.
+   */
+  ensureDir(): Promise<Result<void, AppError>>;
 }
 
 export interface AppDeps {
@@ -305,6 +374,7 @@ export interface AppDeps {
   readonly markdown: MarkdownParser;
   readonly frontmatter: FrontmatterCodec;
   readonly templates: TemplateRepository;
+  readonly starters: StarterSource;
   readonly revisions: RevisionProvider;
   readonly releases: ReleaseProvider;
   readonly indexes: EntryIndexProvider;

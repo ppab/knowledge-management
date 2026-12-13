@@ -39,17 +39,26 @@ xattr -d com.apple.quarantine ofl
 
 ```bash
 mkdir ~/wiki && cd ~/wiki
-git init                      # optional: enables history, diff and snapshot
-ofl init --name wiki          # writes .ofl/config.yaml
+ofl                           # no vault here yet: sets one up, then opens it
+```
+
+In a directory without a vault, `ofl` asks for a name, where notes go, how ids are made, which
+plugins and starter templates to add, and whether to create a Git repository (which enables
+history, diff and snapshot). Nothing is written until you confirm the review. The same from a
+script:
+
+```bash
+git init
+ofl init --name wiki --plugins todos --templates meeting,daily
 ofl capture --title "First note"
-ofl                           # opens the TUI in the current vault
 ```
 
 Inside the TUI: `j`/`k` move, `Enter` opens an entry, `/` searches, `c` captures, `Space` opens
 the command menu, `Esc` goes back and `q` quits. In an entry: vim motions (`hjkl`, `w`/`b`/`e`),
 `i`/`a` insert a reference, `v` selects text to turn into a reference, `x` unlinks the
 reference under the cursor, `o` opens the file in your editor, `s` snapshots a revision to git
-and `H` shows the history.
+and `H` shows the history. `Space ,` opens the configuration from any screen; `ofl config show`,
+`set` and `unset` do the same from the shell. See [docs/configuration.md](docs/configuration.md).
 
 From a script or an agent, every command takes `--json` and reports failures with a stable exit
 code (`ofl capabilities --json` lists the commands, flags and codes):

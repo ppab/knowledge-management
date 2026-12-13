@@ -14,14 +14,13 @@ import { buildProgram } from './program.js';
 const deps = createDeps();
 const { editor, watcher } = createInterfaceDeps();
 
-const tui: TuiLauncher = (scope, cwd) =>
+const tui: TuiLauncher = (launch) =>
   runTui({
     deps,
     editor,
     watcher,
     plugins: firstPartyPlugins,
-    scope,
-    cwd,
+    ...launch,
     stdin: process.stdin,
     stdout: process.stdout,
     env: process.env,
@@ -29,10 +28,14 @@ const tui: TuiLauncher = (scope, cwd) =>
 
 const interactive = process.stdout.isTTY && process.stdin.isTTY;
 
-const ask = async (question: string): Promise<string> => {
+const ask = async (question: string): Promise<string | null> => {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   try {
     return await rl.question(question);
+  } catch (error) {
+    if (!(error instanceof Error && error.name === 'AbortError')) throw error;
+    process.stdout.write('\n'); // the cursor is still behind the question
+    return null;
   } finally {
     rl.close();
   }

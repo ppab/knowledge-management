@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
-import type { PluginRegistry } from '../../application/plugin/plugin.js';
+import type { EntryPlugin, PluginRegistry } from '../../application/plugin/plugin.js';
 import type { AppDeps } from '../../application/ports.js';
 import type { AppError } from '../../domain/errors.js';
 import type { Result } from '../../domain/result.js';
@@ -13,12 +13,24 @@ export interface TuiServices {
   readonly deps: AppDeps;
   readonly scope: Scope;
   readonly registry: PluginRegistry;
+  /** Every plugin there is, enabled or not; `registry` holds the enabled ones. */
+  readonly plugins: readonly EntryPlugin[];
+  /**
+   * Why the configuration on disk could not be loaded; `scope` and `registry` then still come from
+   * the last one that could. `null` while they are current.
+   */
+  readonly configError: AppError | null;
   /**
    * Hands a file to the external editor. The runner tears the TUI down around the handoff (see
    * `runTui`), so this returns nothing: the caller's screen is gone by the time the editor runs,
    * and the fresh render on return reloads from disk.
    */
   readonly requestEdit: (file: string, command?: string) => void;
+  /**
+   * Re-reads the configuration after it was written. The runner then replaces the app with one that
+   * starts from the same screens on the new scope and registry, showing `status`.
+   */
+  readonly requestReload: (status?: StatusMessage) => void;
   readonly cwd: string;
   readonly theme: Theme;
 }
@@ -32,6 +44,10 @@ export interface StatusMessage {
   readonly text: string;
   readonly level: 'info' | 'error';
 }
+
+/** An error as the status line shows it. */
+export const errorText = (error: AppError): string =>
+  `${error.code.toLowerCase()}: ${error.message}`;
 
 export interface TuiState extends TuiServices {
   /** Bumped on every watcher tick; loaders depend on it. */

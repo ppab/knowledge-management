@@ -1,25 +1,53 @@
-import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import {
+  access,
+  chmod,
+  constants,
+  mkdir,
+  open,
+  readdir,
+  readFile,
+  realpath,
+  rename,
+  rmdir,
+  stat,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
-import { unavailable, validation, type AppError } from '../../domain/errors.js';
+import { conflict, unavailable, validation, type AppError } from '../../domain/errors.js';
 import {
   ASTRO_THEME_FILE,
   ASTRO_THEMES_DIR,
   type AstroThemeSpec,
 } from '../../domain/publishing/astro-theme.js';
 import { err, ok, type Result } from '../../domain/result.js';
-import { globStaticPrefix, VAULT_DIR, type VaultConfig } from '../../domain/vault/vault.js';
-import type { VaultRepository } from '../../application/ports.js';
+import {
+  globStaticPrefix,
+  VAULT_CONFIG_FILE,
+  VAULT_DIR,
+  type VaultConfig,
+} from '../../domain/vault/vault.js';
+import type { ConfigChange, VaultRepository } from '../../application/ports.js';
 import { parseAstroTheme } from '../config/astro-theme-file.js';
 import { parseVaultConfig, toVaultConfigFile } from '../config/vault-config.js';
+import { surveyDirectory } from './survey.js';
+import { editYaml, type YamlEdit } from '../yaml/edit-yaml.js';
 
-const CONFIG_FILE = 'config.yaml';
-
-const configPath = (root: string): string => join(root, VAULT_DIR, CONFIG_FILE);
+const configPath = (root: string): string => join(root, VAULT_DIR, VAULT_CONFIG_FILE);
 
 const isFile = async (path: string): Promise<boolean> => {
   try {
     return (await stat(path)).isFile();
+  } catch {
+    return false;
+  }
+};
+
+const isDirectory = async (path: string): Promise<boolean> => {
+  try {
+    return (await stat(path)).isDirectory();
   } catch {
     return false;
   }
@@ -53,7 +81,7 @@ const loadAstroThemes = async (
     try {
       data = parseYaml(await readFile(file, 'utf8'));
     } catch (cause) {
-      return err(validation(`Invalid YAML in ${file}`, { cause: String(cause) }));
+      return err(validation(`Invalid YAML in ${file}`, { cause: String(cause), file }));
     }
     const theme = parseAstroTheme(name, data);
     if (!theme.ok) {
@@ -62,6 +90,77 @@ const loadAstroThemes = async (
     themes[name] = theme.value;
   }
   return ok(themes);
+};
+
+/** A dotted key as a path in the file: the section, then the rest as one name. */
+export const toYamlEdit = (change: ConfigChange): YamlEdit => {
+  const dot = change.key.indexOf('.');
+  const path: YamlEdit['path'] =
+    dot < 0 ? [change.key] : [change.key.slice(0, dot), change.key.slice(dot + 1)];
+  return 'unset' in change ? { path, unset: true } : { path, value: change.value };
+};
+
+/** The text of a file as UTF-8; `null` when its bytes are not, since writing it back would lose them. */
+const decoded = (bytes: Uint8Array): string | null => {
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+};
+
+/** Replaces `file` in one step, provided it still holds `expected`. */
+export const replaceFile = async (
+  file: string,
+  expected: string,
+  text: string,
+): Promise<Result<void, AppError>> => {
+  // A configuration may be a symlink into a dotfiles repository: its target is what is replaced.
+  const target = await realpath(file);
+  await access(target, constants.W_OK); // renaming over it would not ask
+  const mode = (await stat(target)).mode & 0o7777;
+  const temp = `${target}.${randomBytes(6).toString('hex')}.tmp`;
+  try {
+    await writeFile(temp, text, { encoding: 'utf8', flag: 'wx', mode });
+    await chmod(temp, mode); // the mode above is subject to the umask
+    if (!(await readFile(file)).equals(Buffer.from(expected))) {
+      return err(conflict(`${file} was modified while it was being edited`, { file }));
+    }
+    await rename(temp, target);
+    return ok(undefined);
+  } finally {
+    await unlink(temp).catch(() => undefined); // gone already when it was renamed
+  }
+};
+
+/** Makes files and directories, and can take back exactly those it made. */
+const tracked = () => {
+  const made: (() => Promise<void>)[] = [];
+  // One level at a time, so that the parents made for a directory that then fails are known.
+  const dir = async (path: string): Promise<void> => {
+    if (await isDirectory(path)) return;
+    const parent = dirname(path);
+    if (parent !== path) await dir(parent);
+    await mkdir(path);
+    made.push(() => rmdir(path)); // spares one with content
+  };
+  return {
+    make: {
+      dir,
+      async file(path: string, text: string): Promise<void> {
+        const handle = await open(path, 'wx');
+        made.push(() => unlink(path));
+        try {
+          await handle.writeFile(text);
+        } finally {
+          await handle.close();
+        }
+      },
+    },
+    undo: async (): Promise<void> => {
+      for (const remove of made.reverse()) await remove().catch(() => undefined);
+    },
+  };
 };
 
 export const createVaultRepository = (): VaultRepository => ({
@@ -88,10 +187,14 @@ export const createVaultRepository = (): VaultRepository => ({
     try {
       data = parseYaml(text);
     } catch (cause) {
-      return err(validation(`Invalid YAML in ${configPath(root)}`, { cause: String(cause) }));
+      const file = configPath(root);
+      return err(validation(`Invalid YAML in ${file}`, { cause: String(cause), file }));
     }
     const config = parseVaultConfig(data);
-    if (!config.ok) return config;
+    if (!config.ok) {
+      const { error } = config;
+      return err({ ...error, details: { ...error.details, file: configPath(root) } });
+    }
     const themes = await loadAstroThemes(root);
     if (!themes.ok) return themes;
     return ok(
@@ -101,23 +204,47 @@ export const createVaultRepository = (): VaultRepository => ({
     );
   },
 
+  survey: (dir) => surveyDirectory(dir),
+
   async create(root, config) {
     const dir = join(root, VAULT_DIR);
+    const { make, undo } = tracked();
     try {
-      await mkdir(join(dir, 'templates'), { recursive: true });
-      await mkdir(join(dir, 'snippets'), { recursive: true });
-      await mkdir(join(dir, 'cache'), { recursive: true });
+      await make.dir(join(dir, 'templates'));
+      await make.dir(join(dir, 'snippets'));
+      await make.dir(join(dir, 'cache'));
       // The cache ignores itself, so the project's own .gitignore is never touched.
-      await writeFile(join(dir, 'cache', '.gitignore'), '*\n', { flag: 'wx' });
-      await writeFile(join(dir, CONFIG_FILE), stringifyYaml(toVaultConfigFile(config)), {
-        flag: 'wx',
-      });
+      const ignore = join(dir, 'cache', '.gitignore');
+      if (!(await isFile(ignore))) await make.file(ignore, '*\n');
       // The directory new notes go to exists from the start, so `capture` and editors find it.
       const entriesDir = globStaticPrefix(config.include[0] ?? '');
-      if (entriesDir !== '') await mkdir(join(root, entriesDir), { recursive: true });
+      if (entriesDir !== '') await make.dir(join(root, entriesDir));
+      // Last, because this file is what makes the directory a vault.
+      await make.file(join(dir, VAULT_CONFIG_FILE), stringifyYaml(toVaultConfigFile(config)));
     } catch (cause) {
+      await undo();
       return err(unavailable(`Cannot initialize vault at ${root}`, { cause: String(cause) }));
     }
     return ok(undefined);
+  },
+
+  async update(root, changes) {
+    const file = configPath(root);
+    try {
+      const text = decoded(await readFile(file));
+      if (text === null) {
+        return err(validation(`${file} is not UTF-8 text; save it as UTF-8 first`, { file }));
+      }
+      const next = editYaml(text, changes.map(toYamlEdit));
+      const config = next.ok ? parseVaultConfig(parseYaml(next.value)) : next;
+      if (!config.ok) {
+        return err({ ...config.error, details: { ...config.error.details, file } });
+      }
+      if (!next.ok || next.value === text) return ok({ config: config.value, written: false });
+      const replaced = await replaceFile(file, text, next.value);
+      return replaced.ok ? ok({ config: config.value, written: true }) : replaced;
+    } catch (cause) {
+      return err(unavailable(`Cannot update ${file}`, { cause: String(cause) }));
+    }
   },
 });
